@@ -1006,10 +1006,20 @@ body {
   to   { opacity: 1; transform: none; }
 }
 
-/* 只有透明度、没有位移：给"减少动态效果"用的同一套节奏 */
-@keyframes cardFade {
-  from { opacity: 0; }
-  to   { opacity: 1; }
+/* 减少动效时的发牌：保留"从中间散开"的方向感，但位移收到 30%、
+   去掉旋转和缩放。原来这里只有透明度——九张卡同时淡一下，
+   看上去和"页面重绘"完全一样，用户根本不知道换了批。
+   位移虽小（约 20px），但配合错峰，仍然读得出"一张张出来"。 */
+@keyframes cardDealSoft {
+  from {
+    opacity: 0;
+    transform: translate(
+      calc(var(--dx, 0px) * 0.3),
+      calc(var(--dy, 0px) * 0.3)
+    );
+  }
+  60%  { opacity: 1; }
+  to   { opacity: 1; transform: none; }
 }
 
 .card-grid.is-dealt .word-card {
@@ -1735,39 +1745,27 @@ body {
   .duo,
   .hero-meta { transition: none; }
 
-  /* 平面化之后两个面才会同时参与渲染，交叉淡入才成立 */
-  .word-inner {
-    transition: none;
-    transform-style: flat;
-    transform: none !important;
-  }
-  .word-card.is-flipped .word-inner { transform: none !important; }
+  /* 翻面：保留真正的 3D 翻转，只把慢转压到 0.22s 线性收尾。
+     翻面是"内容换面"的语义，换成交叉淡入之后，用户根本不知道
+     翻没翻——这正是上一版"和没改一样"的来源之一。
+     0.22s、单次、由点击触发，不属于需要规避的持续运动。 */
+  .word-inner { transition: transform 0.22s ease-out; }
 
-  .face-front,
-  .face-back { transition: opacity 0.14s linear; }
-
-  /* 背面默认就是转了 180° 的，平面化后必须转回来，否则是镜像字 */
-  .face-back {
-    transform: none;
-    opacity: 0;
-    pointer-events: none;
-  }
-
-  .word-card.is-flipped .face-back { opacity: 1; pointer-events: auto; }
-  .word-card.is-flipped .face-front { opacity: 0; }
-
-  /* 悬停抬升、刷新图标转圈、倾斜与光泽都是"动"，一并停掉（颜色变化保留）。
-     倾斜在 JS 里也有一道判断，这里再挡一次：CSS 生效而 JS 没拦住时，
-     至少不会转起来 */
+  /* 悬停抬升、刷新图标转圈是纯装饰位移，停掉（颜色变化保留） */
   .word-card:hover .word-inner { translate: none; }
   .card-refresh:active .cr-icon { transform: none; }
 
-  .w-tilt { transform: none !important; transition: none; }
-  .w-glare { display: none; }
+  /* 倾斜不关掉，只把过渡去掉：变成"指针在哪就停在哪"的瞬时姿态。
+     幅度已在 JS 里收到 6°（tiltAmp），这里再一刀切关掉就什么都看不见了 */
+  .w-tilt { transition: none; }
 
+  /* 光泽是指针位置的高光，不是运动，保留但减弱 */
+  .word-card:hover .w-glare { opacity: 0.2; }
+
+  /* 发牌：位移缩到 30%，仍然读得出"换了一批" */
   .card-grid.is-dealt .word-card {
-    animation: cardFade 0.26s ease both;
-    animation-delay: calc(var(--i, 0) * 30ms);
+    animation: cardDealSoft 0.26s ease-out both;
+    animation-delay: calc(var(--i, 0) * 22ms);
   }
 }
 

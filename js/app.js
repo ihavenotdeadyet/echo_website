@@ -775,6 +775,17 @@ cardGrid.addEventListener("click", (e) => {
 const TILT_REDUCE = window.matchMedia("(prefers-reduced-motion: reduce)");
 const TILT_MAX = 10;
 
+/* reduce 下只把幅度收到 60%，不关掉。
+   倾斜不是自动播放的动画，它是指针位置的直接映射（和滚动条同类）：
+   关掉之后卡片对鼠标完全没反应，用户只会觉得"这个功能根本不存在"。
+   配合 CSS 里 reduce 分支去掉过渡，得到的是"瞬时姿态"而不是"运动"，
+   既不会引起前庭不适，也保住了"卡片跟着手"这个最基本的反馈。
+   60% 是实测下来的下限：再低（试过 45% = 4.5°）在 300px 的卡上
+   顶边只差几个像素，贴近看才分辨得出，等于没做。 */
+function tiltAmp() {
+  return TILT_REDUCE.matches ? TILT_MAX * 0.6 : TILT_MAX;
+}
+
 function tiltReset(card) {
   if (!card) return;
   card.style.setProperty("--rx", "0deg");
@@ -790,7 +801,7 @@ cardGrid.addEventListener("pointermove", (e) => {
      这里不用 (hover: hover) 媒体查询：外接鼠标的平板、可折叠屏、
      以及各种无头浏览器给这个查询的答案都跟直觉不一致，
      而 pointerType 是事件自带的，说一不二。 */
-  if (e.pointerType !== "mouse" || TILT_REDUCE.matches) return;
+  if (e.pointerType !== "mouse") return;
   const card = e.target.closest(".word-card");
   if (!card) return;
 
@@ -812,10 +823,11 @@ cardGrid.addEventListener("pointermove", (e) => {
 
     const px = (tiltPoint.x - r.left) / r.width;   /* 0–1 */
     const py = (tiltPoint.y - r.top) / r.height;
+    const amp = tiltAmp();
 
     /* 指针在左半，左边压下去（rotateY 取负），卡片就是朝指针倾的 */
-    tiltCard.style.setProperty("--ry", ((px - 0.5) * 2 * TILT_MAX).toFixed(2) + "deg");
-    tiltCard.style.setProperty("--rx", ((0.5 - py) * 2 * TILT_MAX).toFixed(2) + "deg");
+    tiltCard.style.setProperty("--ry", ((px - 0.5) * 2 * amp).toFixed(2) + "deg");
+    tiltCard.style.setProperty("--rx", ((0.5 - py) * 2 * amp).toFixed(2) + "deg");
     tiltCard.style.setProperty("--gx", (px * 100).toFixed(1) + "%");
     tiltCard.style.setProperty("--gy", (py * 100).toFixed(1) + "%");
   });
