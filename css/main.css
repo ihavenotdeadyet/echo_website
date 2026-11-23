@@ -65,6 +65,7 @@
 
   --r: 0;                /* C1 是硬边版式，不留圆角 */
   --shadow: 0 1px 2px rgba(31, 29, 26, 0.04);
+  --shadow-lift: 0 10px 28px rgba(31, 29, 26, 0.08);   /* 卡片被"拿起来"时的那层影子 */
   --tabs-h: 55px;        /* 吸顶页签高度，结果卡滚动定位要用 */
 }
 
@@ -988,13 +989,20 @@ body {
    免得动画没跑完时停在首帧变成一张空白卡。
 
    "发牌"读不读得出来，取决于三个量能不能被人眼分辨：
-   起始位移要够（18px，8px 在 300ms 里基本看不出动）、
-   单张时长要够（0.38s）、张与张的间隔要够（45ms，24ms 太密）。
-   九张合计 0.38 + 8×0.045 ≈ 0.74s，刚好一次呼吸的长度。
-   透明度在 60% 处就到位：卡片不要一路半透明地飞，那是"加载中"的语义。 */
-@keyframes cardSwap {
-  from { opacity: 0; transform: translateY(18px) scale(0.97); }
-  60%  { opacity: 1; }
+   起始位置要看得见差别（居中叠放，位移由 JS 按实际栅格算）、
+   单张时长要够（0.46s）、张与张的间隔要够（42ms，24ms 太密）。
+   九张合计 0.46 + 8×0.042 ≈ 0.8s，刚好一次呼吸的长度。
+   透明度在 55% 处就到位：卡片不要一路半透明地飞，那是"加载中"的语义。
+
+   为什么不用 translateY(18px) 的老做法：九张卡同向、同距地浮上来，
+   读起来是"刷新了一下"；从中心向四周散开才是"发牌"。
+   --dx/--dy/--rot 由 app.js 的 prepDeal() 按每张卡的位置写入。 */
+@keyframes cardDeal {
+  from {
+    opacity: 0;
+    transform: translate(var(--dx, 0px), var(--dy, 0px)) scale(0.8) rotate(var(--rot, 0deg));
+  }
+  55%  { opacity: 1; }
   to   { opacity: 1; transform: none; }
 }
 
@@ -1004,9 +1012,9 @@ body {
   to   { opacity: 1; }
 }
 
-.card-grid.is-swapped .word-card {
-  animation: cardSwap 0.38s cubic-bezier(0.22, 0.61, 0.36, 1) both;
-  animation-delay: calc(var(--i, 0) * 45ms);
+.card-grid.is-dealt .word-card {
+  animation: cardDeal 0.36s cubic-bezier(0.16, 0.84, 0.28, 1) both;
+  animation-delay: calc(var(--i, 0) * 30ms);
 }
 
 .card-bar {
@@ -1057,7 +1065,9 @@ body {
 }
 
 .word-card {
-  perspective: 1200px;
+  /* 900 而不是 1200：透视越近，倾斜的"厚度"越明显。
+     1200 下 10° 只让顶边窄 1%，肉眼等于没动——第一版就是这么翻车的 */
+  perspective: 900px;
   /* 300 = 顶部编号行 + 中间词 + 底部例句与提示。
      正面不再是"垂直居中"，所以高度可以比旧的 340 收下来，
      背面讲解按行截断（见 .b-text），改文案后仍需复测 */
@@ -1069,6 +1079,50 @@ body {
   font-family: inherit;
   text-align: left;
 }
+
+/* 倾斜层：perspective 在外层 .word-card 上，这里只负责两个角的旋转。
+   翻面仍然在 .word-inner 上——两层各管一件事，鼠标移动才不会
+   和 rotateY(180deg) 抢同一个 transform。
+   0.18s 的过渡就是 Tilted Card 里 smoothness 那档手感：跟手，但收得住。 */
+.w-tilt {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg))
+             scale(var(--tilt-scale, 1));
+  transform-origin: center;
+  transition: transform 0.18s cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+/* 只在悬停时才提升为合成层：九张卡常驻 will-change 等于白占显存 */
+.word-card:hover .w-tilt {
+  will-change: transform;
+  --tilt-scale: 1.015;
+}
+
+/* 光泽：跟着指针走的一小片柔光。纸白卡上不能真打一团白——看不见；
+   做法是整张压 9% 的暖灰，再在指针处"挖"出一块亮，于是亮的地方才显出来。
+   0.5 的透明度是上限，再高就像覆了塑料膜。 */
+.w-glare {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--r);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.25s ease;
+  /* 抬高 1px：和正面共面会打架（翻面时尤其明显） */
+  transform: translateZ(1px);
+  background:
+    radial-gradient(
+      circle 300px at var(--gx, 50%) var(--gy, 50%),
+      rgba(255, 255, 255, 1),
+      rgba(255, 255, 255, 0) 58%
+    ),
+    rgba(120, 104, 76, 0.09);
+}
+
+.word-card:hover .w-glare { opacity: 0.5; }
 
 .word-inner {
   position: relative;
@@ -1092,14 +1146,18 @@ body {
   flex-direction: column;
   background: var(--card);
   box-shadow: var(--shadow);
-  transition: border-color 0.2s, background 0.2s;
+  transition: border-color 0.2s, background 0.2s, box-shadow 0.2s;
   overflow: hidden;
 }
 
 /* 悬停：底色 + 边框 + 抬起，三件事一起做。
    只用 border-color 从 1.9:1 跳到 16:1 是硬闪；
    这里用 translate 属性而不是 transform，才不会和翻面的 rotateY 打架 */
-.word-card:hover .face { border-color: var(--ink-2); background: #FDFCF9; }
+.word-card:hover .face {
+  border-color: var(--ink-2);
+  background: #FDFCF9;
+  box-shadow: var(--shadow-lift);
+}
 .word-card:hover .word-inner { translate: 0 -2px; }
 
 /* ---- 正面：三段式，上中下各归其位 ----
@@ -1245,6 +1303,9 @@ body {
 .b-ex span { display: block; font-family: var(--en); color: var(--muted); font-size: var(--t-meta); }
 
 /* ============ 03 角色扮演 ============ */
+/* 换题后要滚回卡片顶部，吸顶栏的高度得让出来 */
+#roleplayBox { scroll-margin-top: calc(var(--tabs-h) + 12px); }
+
 .rp {
   background: var(--card);
   border: 1px solid var(--line);
@@ -1252,6 +1313,47 @@ body {
   padding: var(--s6);
   box-shadow: var(--shadow);
 }
+
+/* 轮次 + 得分 + 五段进度：照 Questionnaire 的头部结构。
+   分数只出现在头部这一行，不贴在选项旁边——答题前先看见"对错"，
+   人就只挑看起来安全的那个，而不是想"这句话该怎么接" */
+.rp-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s3);
+  margin-bottom: var(--s2);
+}
+
+.rp-step,
+.rp-score {
+  font-family: var(--en);
+  font-size: var(--t-micro);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.rp-score { color: var(--brown); }
+
+.rp-track {
+  display: grid;
+  grid-template-columns: repeat(var(--rp-total, 5), 1fr);
+  gap: 4px;
+  margin-bottom: var(--s6);
+}
+
+.rp-track i {
+  display: block;
+  height: 3px;
+  background: var(--line-2);
+  transition: background 0.25s ease;
+}
+
+/* 未答：淡线；当前：可感知的实线；答对：绿；答错：红（它确实是"错误项"） */
+.rp-track i.is-now { background: var(--line); }
+.rp-track i.is-ok { background: var(--ok); }
+.rp-track i.is-no { background: var(--red); }
 
 .rp-label {
   font-family: var(--sans);
@@ -1346,6 +1448,83 @@ body {
 }
 
 .rp-actions { margin-top: var(--s4); display: flex; gap: var(--s3); }
+
+/* ---- 五轮结算 ----
+   数字是这一屏唯一的大字：先给结果，再给一句判断，最后才是逐题回顾。
+   顺序反过来（先回顾后总分）就变成"读完成绩单才知道自己几分"。 */
+.rp-done-title {
+  font-family: var(--serif);
+  font-size: var(--t-h3);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  margin: var(--s2) 0 var(--s4);
+}
+
+.rp-final {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: var(--s4);
+  padding-bottom: var(--s4);
+  border-bottom: 1px solid var(--line-2);
+}
+
+.rp-final-num {
+  font-family: var(--en);
+  font-size: 54px;
+  font-weight: 600;
+  line-height: 0.9;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+
+.rp-final-num span {
+  font-size: 20px;
+  color: var(--muted);
+  margin-left: 2px;
+  letter-spacing: 0;
+}
+
+.rp-final-note {
+  font-family: var(--serif);
+  font-size: var(--t-small);
+  line-height: 1.65;
+  color: var(--ink-2);
+  padding-bottom: 4px;
+  /* 至少要占满数字右边剩下的那一行，否则会挤成一条窄柱 */
+  flex: 1 1 260px;
+}
+
+.rp-recap-h {
+  font-size: var(--t-micro);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: var(--s6) 0 var(--s3);
+}
+
+.rp-recap { list-style: none; display: flex; flex-direction: column; gap: var(--s3); }
+
+.rp-recap li {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: var(--s2);
+  align-items: start;
+}
+
+.rr-mark { font-family: var(--en); font-size: var(--t-small); line-height: 1.5; }
+.rp-recap li.is-ok .rr-mark { color: var(--ok); }
+.rp-recap li.is-no .rr-mark { color: var(--red); }
+
+/* 场景名和"你选的那句"分两行：窄屏并排一定会断在句子中间 */
+.rr-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rr-scene { font-size: var(--t-small); color: var(--ink); }
+.rr-pick {
+  font-family: var(--serif);
+  font-size: var(--t-small);
+  line-height: 1.5;
+  color: var(--muted);
+}
 
 .btn-ghost {
   appearance: none;
@@ -1472,6 +1651,7 @@ body {
 
   .rp { padding: 20px; }
   .rp-line { font-size: 21px; }
+  .rp-final-num { font-size: 44px; }
 
   .footer-inner { flex-direction: column; align-items: flex-start; }
 }
@@ -1576,11 +1756,16 @@ body {
   .word-card.is-flipped .face-back { opacity: 1; pointer-events: auto; }
   .word-card.is-flipped .face-front { opacity: 0; }
 
-  /* 悬停抬升、刷新图标转圈也是位移，一并停掉（颜色变化保留） */
+  /* 悬停抬升、刷新图标转圈、倾斜与光泽都是"动"，一并停掉（颜色变化保留）。
+     倾斜在 JS 里也有一道判断，这里再挡一次：CSS 生效而 JS 没拦住时，
+     至少不会转起来 */
   .word-card:hover .word-inner { translate: none; }
   .card-refresh:active .cr-icon { transform: none; }
 
-  .card-grid.is-swapped .word-card {
+  .w-tilt { transform: none !important; transition: none; }
+  .w-glare { display: none; }
+
+  .card-grid.is-dealt .word-card {
     animation: cardFade 0.26s ease both;
     animation-delay: calc(var(--i, 0) * 30ms);
   }

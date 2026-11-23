@@ -832,6 +832,97 @@ const ROLEPLAY = [
       },
     ],
   },
+  {
+    /* 第四、五题是为了凑满"五轮"补写的：前三个情景走不完整一轮。
+       选题对准两处留学生最常翻车的地方——被夸时怎么推让，
+       打工时怎么既答应又不把活全揽下来。 */
+    id: "praise",
+    label: { en: "Scene 4 · A compliment", zh: "情景四 · 被人夸中文", ja: "シーン4 · 褒められる" },
+    line: {
+      zh: "你中文说得真好啊！",
+      en: "Your Chinese is really good!",
+      ja: "中国語、すごく上手だね！",
+    },
+    options: [
+      {
+        zh: "哪里哪里，还差得远呢。",
+        en: "Not at all — still a long way to go.",
+        ja: "いえいえ、まだまだです。",
+        ok: true,
+        note: {
+          en: "The expected move is to deflect first. 「哪里哪里」 isn't false modesty — it lets the other person give the compliment without having to defend it.",
+          zh: "中文里先要推一下。「哪里哪里」不是虚伪，是把赞美接住、又不让对方觉得尴尬的方式。",
+          ja: "まず謙遜するのが自然な流れ。「哪里哪里」は偽りの謙遜ではなく、相手に気を使わせずに褒め言葉を受け取る型です。",
+        },
+      },
+      {
+        zh: "是吗？我也觉得。",
+        en: "Really? I think so too.",
+        ja: "そう？自分でもそう思う。",
+        ok: false,
+        note: {
+          en: "Agreeing outright reads as boastful. The compliment was social glue, not an evaluation.",
+          zh: "直接认同会显得自满。对方这句更多是社交润滑，不是在给你打分。",
+          ja: "そのまま同意すると自慢に聞こえる。この褒め言葉は評価ではなく、場をつなぐ挨拶です。",
+        },
+      },
+      {
+        zh: "那你学学看，很难的。",
+        en: "You should try it — it's hard.",
+        ja: "君もやってみてよ、難しいんだから。",
+        ok: false,
+        note: {
+          en: "Turns a compliment into a challenge. Now the other person has to defend themselves.",
+          zh: "把赞美变成了挑战，对方得替自己辩解。",
+          ja: "褒め言葉を挑発に変えてしまう。相手が言い訳をしなければならなくなります。",
+        },
+      },
+    ],
+  },
+  {
+    id: "overtime",
+    label: { en: "Scene 5 · Your part-time boss", zh: "情景五 · 兼职老板问你", ja: "シーン5 · バイト先の店長" },
+    line: {
+      zh: "这周末能不能来加个班？",
+      en: "Could you come in this weekend?",
+      ja: "今週末、出てもらえる？",
+    },
+    options: [
+      {
+        zh: "行，不过周六我只有半天，可以吗？",
+        en: "Sure — but I've only got half a day on Saturday. Would that work?",
+        ja: "大丈夫です。ただ土曜は半日しか空いていません。それでもいいですか？",
+        ok: true,
+        note: {
+          en: "Yes first, then the limit. The boss hears 「行」 before the condition, so it doesn't sound like a refusal.",
+          zh: "先答应，再给条件。老板先听到的是「行」，后面的限制就不像拒绝。",
+          ja: "まず引き受け、そのあと条件を出す。店長は「行」を先に聞くので、条件が断りに聞こえません。",
+        },
+      },
+      {
+        zh: "看情况吧。",
+        en: "Depends how it goes.",
+        ja: "状況次第です。",
+        ok: false,
+        note: {
+          en: "In a work chat this reads as “probably no”. You lose the shift and earn no goodwill.",
+          zh: "含糊。在工作群里这句约等于「不去」，班没加成，人情也没落下。",
+          ja: "曖昧。仕事のチャットでは「たぶん無理」と読まれ、シフトも人情も失います。",
+        },
+      },
+      {
+        zh: "我周末很忙的，你找别人吧。",
+        en: "I'm busy this weekend — ask someone else.",
+        ja: "週末は忙しいので、他の人に頼んでください。",
+        ok: false,
+        note: {
+          en: "Saying no is fine; handing it back does the damage. Refuse the shift, not the person.",
+          zh: "拒绝本身没问题，问题在把球直接扔回去。拒绝的是班，不是人。",
+          ja: "断ること自体は悪くない。問題は相手に押し返す言い方。断るのはシフトであって、人ではありません。",
+        },
+      },
+    ],
+  },
 ];
 
 /* 供 i18n.js 统计"哪些教学语言可用" */

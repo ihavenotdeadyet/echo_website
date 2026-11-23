@@ -693,55 +693,60 @@ function cardHTML(w, pos) {
 
   return `
     <button class="word-card" type="button" style="--i:${pos || 0}">
-      <div class="word-inner">
-        <div class="face face-front">
-          <div class="w-top">
-            <span class="w-no">${no}</span>
-            ${scene ? `<span class="w-scene">${esc(scene)}</span>` : ""}
+      <!-- 倾斜层只负责 3D 姿态，翻面仍由 .word-inner 的 rotateY 管：
+           两层分开，鼠标移动才不会把翻面动画搅成一团 -->
+      <div class="w-tilt">
+        <div class="word-inner">
+          <div class="face face-front">
+            <div class="w-top">
+              <span class="w-no">${no}</span>
+              ${scene ? `<span class="w-scene">${esc(scene)}</span>` : ""}
+            </div>
+            <div class="w-mid">
+              <div class="w-word${w.word.length > 7 ? " is-longer" : w.word.length > 5 ? " is-long" : ""}">${esc(w.word)}</div>
+              <div class="w-pinyin">${esc(w.pinyin || "")}</div>
+            </div>
+            <div class="w-foot">
+              ${
+                ex.zh
+                  ? `<div class="w-trap">
+                       ${esc(ex.zh)}
+                       ${teachLang !== "zh" && exEn ? `<span>${esc(exEn)}</span>` : ""}
+                     </div>`
+                  : ""
+              }
+              <div class="w-hint">${t("cards.flip")}</div>
+            </div>
           </div>
-          <div class="w-mid">
-            <div class="w-word${w.word.length > 7 ? " is-longer" : w.word.length > 5 ? " is-long" : ""}">${esc(w.word)}</div>
-            <div class="w-pinyin">${esc(w.pinyin || "")}</div>
-          </div>
-          <div class="w-foot">
+          <div class="face face-back">
             ${
-              ex.zh
-                ? `<div class="w-trap">
-                     ${esc(ex.zh)}
-                     ${teachLang !== "zh" && exEn ? `<span>${esc(exEn)}</span>` : ""}
+              c.trap
+                ? `<div class="b-item">
+                     <span class="b-label">${t("cards.trap")}</span><span class="b-text">${esc(c.trap)}</span>
                    </div>`
                 : ""
             }
-            <div class="w-hint">${t("cards.flip")}</div>
+            ${
+              c.real
+                ? `<div class="b-item real">
+                     <span class="b-label">${t("cards.real")}</span><span class="b-text">${esc(c.real)}</span>
+                   </div>`
+                : ""
+            }
+            <div class="b-item">
+              <span class="b-label">${t("cards.examples")}</span>
+              ${w.examples
+                .map(
+                  (e) =>
+                    `<div class="b-ex">${esc(e.zh)}<span>${esc(
+                      teachLang === "zh" ? "" : e[teachLang] || e.en
+                    )}</span></div>`
+                )
+                .join("")}
+            </div>
           </div>
         </div>
-        <div class="face face-back">
-          ${
-            c.trap
-              ? `<div class="b-item">
-                   <span class="b-label">${t("cards.trap")}</span><span class="b-text">${esc(c.trap)}</span>
-                 </div>`
-              : ""
-          }
-          ${
-            c.real
-              ? `<div class="b-item real">
-                   <span class="b-label">${t("cards.real")}</span><span class="b-text">${esc(c.real)}</span>
-                 </div>`
-              : ""
-          }
-          <div class="b-item">
-            <span class="b-label">${t("cards.examples")}</span>
-            ${w.examples
-              .map(
-                (e) =>
-                  `<div class="b-ex">${esc(e.zh)}<span>${esc(
-                    teachLang === "zh" ? "" : e[teachLang] || e.en
-                  )}</span></div>`
-              )
-              .join("")}
-          </div>
-        </div>
+        <span class="w-glare" aria-hidden="true"></span>
       </div>
     </button>`;
 }
@@ -759,6 +764,109 @@ cardGrid.addEventListener("click", (e) => {
   if (card) card.classList.toggle("is-flipped");
 });
 
+/* ---- 卡片倾斜：借 Tilted Card 的物理，不引它的依赖 ----
+   数值参考它的默认值再收一半：它给 12° / perspective 800 / smoothness .6，
+   十二度压在这种大段文字的卡上会晃得难读，这里取 8°；
+   透视直接用 .word-card 上已有的 perspective，不在 transform 里重复写。
+
+   一个容易踩的坑：量矩形要量 .word-card，倾斜却发生在里面的 .w-tilt。
+   若去量被 transform 过的元素，鼠标一动 rect 就跟着变，卡会自己追自己、
+   越动越抖——分层之后 .word-card 的 rect 永远是稳的。 */
+const TILT_REDUCE = window.matchMedia("(prefers-reduced-motion: reduce)");
+const TILT_MAX = 10;
+
+function tiltReset(card) {
+  if (!card) return;
+  card.style.setProperty("--rx", "0deg");
+  card.style.setProperty("--ry", "0deg");
+}
+
+let tiltCard = null;
+let tiltQueued = false;
+let tiltPoint = { x: 0, y: 0 };
+
+cardGrid.addEventListener("pointermove", (e) => {
+  /* 只认鼠标。触屏和手写笔划过不该把卡片掀起来。
+     这里不用 (hover: hover) 媒体查询：外接鼠标的平板、可折叠屏、
+     以及各种无头浏览器给这个查询的答案都跟直觉不一致，
+     而 pointerType 是事件自带的，说一不二。 */
+  if (e.pointerType !== "mouse" || TILT_REDUCE.matches) return;
+  const card = e.target.closest(".word-card");
+  if (!card) return;
+
+  if (card !== tiltCard) {
+    tiltReset(tiltCard);
+    tiltCard = card;
+  }
+  tiltPoint = { x: e.clientX, y: e.clientY };
+
+  /* 每帧最多算一次：pointermove 在 120Hz 触控板上会刷得比渲染还快 */
+  if (tiltQueued) return;
+  tiltQueued = true;
+
+  requestAnimationFrame(() => {
+    tiltQueued = false;
+    if (!tiltCard) return;
+    const r = tiltCard.getBoundingClientRect();
+    if (!r.width) return;
+
+    const px = (tiltPoint.x - r.left) / r.width;   /* 0–1 */
+    const py = (tiltPoint.y - r.top) / r.height;
+
+    /* 指针在左半，左边压下去（rotateY 取负），卡片就是朝指针倾的 */
+    tiltCard.style.setProperty("--ry", ((px - 0.5) * 2 * TILT_MAX).toFixed(2) + "deg");
+    tiltCard.style.setProperty("--rx", ((0.5 - py) * 2 * TILT_MAX).toFixed(2) + "deg");
+    tiltCard.style.setProperty("--gx", (px * 100).toFixed(1) + "%");
+    tiltCard.style.setProperty("--gy", (py * 100).toFixed(1) + "%");
+  });
+});
+
+cardGrid.addEventListener("pointerout", (e) => {
+  const card = e.target.closest(".word-card");
+  if (!card) return;
+  /* 从文字挪到内边距也会触发 pointerout；relatedTarget 还在卡里就不算离开 */
+  if (e.relatedTarget && card.contains(e.relatedTarget)) return;
+  tiltReset(card);
+  if (tiltCard === card) tiltCard = null;
+});
+
+/* ---- 换一批：从中间发牌（对应 Flex Carousel 的 intro: "deal"）----
+   旧版是九张卡各自从下往上浮，观感是"刷新了一下"；
+   这版让它们先从栅格中心叠着出来，再散到各自格子——才像"发牌"。
+
+   位移按"卡心 → 栅格中心"逐张算，所以三列 / 两列 / 一列都成立，
+   不必给每个断点各写一套 keyframes。
+   远处那张卡少走一点（截到 170px）：不截的话边角要飞四百像素，
+   看起来像被甩出去，而不是被摊开。
+   歪的角度按左右分别给（中间那张不歪）：九张全正着叠在中心会糊成一团，
+   各自歪一点才像手里摊开的牌。 */
+function prepDeal() {
+  const g = cardGrid.getBoundingClientRect();
+  if (!g.width || !g.height) return;   /* 视图没显示时量出来全是 0 */
+
+  const cx = g.left + g.width / 2;
+  const cy = g.top + g.height / 2;
+  /* 110 是"看得出来、又不打架"的上限：卡宽 230、列间距 20，
+     走太远中途就会三张叠成一团，反而像排版坏了 */
+  const CAP = 110;
+
+  Array.from(cardGrid.children).forEach((card) => {
+    const r = card.getBoundingClientRect();
+    let dx = cx - (r.left + r.width / 2);
+    let dy = cy - (r.top + r.height / 2);
+    const dist = Math.hypot(dx, dy);
+    if (dist > CAP) {
+      dx = (dx / dist) * CAP;
+      dy = (dy / dist) * CAP;
+    }
+    card.style.setProperty("--dx", dx.toFixed(1) + "px");
+    card.style.setProperty("--dy", dy.toFixed(1) + "px");
+    /* 中间那列不歪；左右两侧按方向歪，弧线才顺 */
+    const rot = Math.abs(dx) < 8 ? 0 : dx < 0 ? -3.2 : 3.2;
+    card.style.setProperty("--rot", rot.toFixed(1) + "deg");
+  });
+}
+
 if (cardRefresh) {
   /* 动画跑完就把 class 摘掉：留着它等于让九张卡永远挂着一个已结束的
      animation（fill:both 会把 opacity/transform 钉在末帧），多一层合成、
@@ -774,29 +882,86 @@ if (cardRefresh) {
       new Set(cardBatch.map((w) => w.word))
     );
     buildCards();
-    /* 重新触发一次入场动画作为"已换卡"的反馈。
-       强制重排是必须的，否则连续点击时同名 class 不会重启动画 */
-    cardGrid.classList.remove("is-swapped");
+    /* 先量好每张卡从哪儿飞来，再挂 class 启动动画 */
+    prepDeal();
+    /* 强制重排是必须的，否则连续点击时同名 class 不会重启动画 */
+    cardGrid.classList.remove("is-dealt");
     void cardGrid.offsetWidth;
-    cardGrid.classList.add("is-swapped");
+    cardGrid.classList.add("is-dealt");
 
     clearTimeout(swapTimer);
-    swapTimer = setTimeout(() => cardGrid.classList.remove("is-swapped"), 900);
+    swapTimer = setTimeout(() => cardGrid.classList.remove("is-dealt"), 1000);
   });
 }
 
 /* ---------------------------------------------------------
-   五、角色扮演
+   五、角色扮演：五轮问卷
+     一题一个情景，选完立刻给点评，五题走完结算总分。
+     结构照 shadcn 的 Questionnaire（轮次 + 进度 + 选项卡 + 下一步），
+     但没有引入任何依赖：这里的"问卷"就是一个数组加几个 div。
    --------------------------------------------------------- */
 const roleplayBox = $("#roleplayBox");
+const RP_TOTAL = ROLEPLAY.length;
 let rpIndex = 0;
 
+/* 每题选了第几个选项。换语言时整块要重画，靠它把已答状态还原——
+   否则刚做满五题的人一切语言就被打回第一题 */
+let rpPicks = [];
+
+function pad2(n) {
+  return String(n).padStart(2, "0");
+}
+
+function rpScore() {
+  return rpPicks.reduce(
+    (n, pickIdx, i) =>
+      n + (pickIdx != null && ROLEPLAY[i].options[pickIdx].ok ? 1 : 0),
+    0
+  );
+}
+
+/* 进度轨：五段细线。答过的段变实，答错的段用红——它真的是"错误项"；
+   当前这道留一道浅色，表示"正在这里" */
+function rpTrackHTML(upto) {
+  const ticks = ROLEPLAY.map((scene, i) => {
+    const pickIdx = rpPicks[i];
+    let cls = "is-todo";
+    if (pickIdx != null) cls = scene.options[pickIdx].ok ? "is-ok" : "is-no";
+    else if (i === upto) cls = "is-now";
+    return `<i class="${cls}"></i>`;
+  }).join("");
+  const answered = rpPicks.filter((p) => p != null).length;
+
+  return `<div class="rp-track" role="progressbar" aria-valuemin="0"
+            aria-valuemax="${RP_TOTAL}" aria-valuenow="${answered}"
+            aria-label="${esc(t("rp.stepUnit"))} ${answered} / ${RP_TOTAL}"
+            style="--rp-total:${RP_TOTAL}">${ticks}</div>`;
+}
+
+/* 左上只写 "01 / 05"：情景名下一行就有（Scene 1 · Roommates），
+   写成 "Scene 01 / 05" 会把同一件事说两遍，还占掉一截注意力 */
+function rpHeadHTML(index) {
+  return `<div class="rp-head">
+      <span class="rp-step">${pad2(index + 1)} / ${pad2(RP_TOTAL)}</span>
+      <span class="rp-score">${esc(t("rp.score"))} ${rpScore()}</span>
+    </div>`;
+}
+
 function renderRoleplay(index) {
+  /* 走完最后一题不是回到第一题，是进结算页 */
+  if (index >= RP_TOTAL) {
+    renderRpSummary();
+    return;
+  }
+
   const scene = ROLEPLAY[index];
   const label = pick(scene.label);
+  const answered = rpPicks[index];
 
   roleplayBox.innerHTML = `
     <div class="rp">
+      ${rpHeadHTML(index)}
+      ${rpTrackHTML(index)}
       <div class="rp-label">${esc(label)}</div>
       <div class="rp-line">${esc(scene.line.zh)}</div>
       ${
@@ -810,7 +975,7 @@ function renderRoleplay(index) {
 
   const optionsBox = roleplayBox.querySelector(".options");
 
-  scene.options.forEach((opt) => {
+  scene.options.forEach((opt, i) => {
     const btn = document.createElement("button");
     btn.className = "option";
     btn.type = "button";
@@ -819,29 +984,52 @@ function renderRoleplay(index) {
       (teachLang === "zh"
         ? ""
         : `<span class="oe">${esc(opt[teachLang] || opt.en || "")}</span>`);
-    btn.addEventListener("click", () => choose(btn, opt, optionsBox, scene));
+    btn.addEventListener("click", () => choose(i));
     optionsBox.appendChild(btn);
   });
+
+  /* 这题已经答过（多半是刚切了语言）：直接回到锁定态 */
+  if (answered != null) lockQuestion(answered);
 }
 
-function choose(clicked, opt, optionsBox, scene) {
-  if (optionsBox.dataset.done === "1") return;
-  optionsBox.dataset.done = "1";
+function choose(pickIdx) {
+  if (rpPicks[rpIndex] != null) return;
+  rpPicks[rpIndex] = pickIdx;
+  lockQuestion(pickIdx);
 
-  optionsBox.querySelectorAll(".option").forEach((btn, i) => {
+  /* 手机上一屏放不下点评：卡片顶部要是已经滚出视口，拉回到吸顶栏下方 */
+  const rp = roleplayBox.querySelector(".rp");
+  if (rp && rp.getBoundingClientRect().top < 0) {
+    rp.scrollIntoView({ block: "start" });
+  }
+}
+
+function lockQuestion(pickIdx) {
+  const rp = roleplayBox.querySelector(".rp");
+  if (!rp || rp.dataset.locked === "1") return;
+  rp.dataset.locked = "1";
+
+  const scene = ROLEPLAY[rpIndex];
+
+  rp.querySelectorAll(".option").forEach((btn, i) => {
     btn.classList.add("is-locked");
     if (scene.options[i].ok) btn.classList.add("is-ok");
     else btn.classList.add("is-dim");
+    if (i === pickIdx && !scene.options[i].ok) btn.classList.add("is-no");
   });
 
-  clicked.classList.remove("is-dim");
-  if (!opt.ok) clicked.classList.add("is-no");
+  /* 答完这一题，头部两处要跟着变：轮次后面的得分、进度轨的那一段 */
+  const head = rp.querySelector(".rp-head");
+  if (head) head.outerHTML = rpHeadHTML(rpIndex);
+  const track = rp.querySelector(".rp-track");
+  if (track) track.outerHTML = rpTrackHTML(-1);
 
+  const opt = scene.options[pickIdx];
   const fb = document.createElement("div");
   fb.className = "feedback";
   fb.innerHTML =
     `<b>${opt.ok ? t("rp.good") : t("rp.bad")}</b>` + esc(pick(opt.note));
-  roleplayBox.querySelector(".rp").appendChild(fb);
+  rp.appendChild(fb);
 
   const actions = document.createElement("div");
   actions.className = "rp-actions";
@@ -849,13 +1037,72 @@ function choose(clicked, opt, optionsBox, scene) {
   next.className = "btn-ghost";
   next.type = "button";
   next.textContent =
-    rpIndex < ROLEPLAY.length - 1 ? t("rp.next") : t("rp.again");
+    rpIndex < RP_TOTAL - 1 ? t("rp.next") : t("rp.seeResult");
   next.addEventListener("click", () => {
-    rpIndex = rpIndex < ROLEPLAY.length - 1 ? rpIndex + 1 : 0;
+    rpIndex += 1;
     renderRoleplay(rpIndex);
+    revealRp();
   });
   actions.appendChild(next);
-  roleplayBox.querySelector(".rp").appendChild(actions);
+  rp.appendChild(actions);
+}
+
+/* 换题后把卡片顶部送回吸顶栏下方；已经看得见就别动，免得页面自己乱跳 */
+function revealRp() {
+  const rp = roleplayBox.querySelector(".rp");
+  if (!rp) return;
+  const top = rp.getBoundingClientRect().top;
+  if (top < 0 || top > window.innerHeight - 160) {
+    rp.scrollIntoView({ block: "start" });
+  }
+}
+
+function renderRpSummary() {
+  const score = rpScore();
+  const note =
+    score === RP_TOTAL
+      ? t("rp.doneTop")
+      : score >= RP_TOTAL - 2
+      ? t("rp.doneMid")
+      : t("rp.doneLow");
+
+  const rows = ROLEPLAY.map((scene, i) => {
+    const pickIdx = rpPicks[i];
+    const opt = pickIdx == null ? null : scene.options[pickIdx];
+    const ok = !!opt && opt.ok;
+    return `<li class="${ok ? "is-ok" : "is-no"}">
+        <span class="rr-mark" aria-hidden="true">${ok ? "✓" : "✕"}</span>
+        <span class="rr-body">
+          <span class="rr-scene">${esc(pick(scene.label))}</span>
+          <span class="rr-pick">${esc(opt ? opt.zh : "—")}</span>
+        </span>
+      </li>`;
+  }).join("");
+
+  roleplayBox.innerHTML = `
+    <div class="rp rp-done">
+      ${rpTrackHTML(-1)}
+      <h3 class="rp-done-title">${t("rp.doneTitle")}</h3>
+      <div class="rp-final">
+        <div class="rp-final-num">${score}<span>/${RP_TOTAL}</span></div>
+        <p class="rp-final-note">${esc(note)}</p>
+      </div>
+      <div class="rp-recap-h">${esc(t("rp.recap"))}</div>
+      <ul class="rp-recap">${rows}</ul>
+      <div class="rp-actions">
+        <button class="btn" type="button" id="rpRestart">${esc(t("rp.again"))}</button>
+      </div>
+    </div>`;
+
+  const again = roleplayBox.querySelector("#rpRestart");
+  if (again) {
+    again.addEventListener("click", () => {
+      rpIndex = 0;
+      rpPicks = [];
+      renderRoleplay(0);
+      revealRp();
+    });
+  }
 }
 
 /* ---------------------------------------------------------

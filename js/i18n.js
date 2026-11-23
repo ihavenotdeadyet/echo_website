@@ -75,12 +75,22 @@ const UI = {
 
     "rp.title": "Now you answer",
     "rp.sub":
-      "Understanding a line and knowing how to reply are two different skills. Pick a reply and see what happens.",
+      "Understanding a line and knowing how to reply are two different skills. Five scenes, one reply each — see how yours lands.",
     "rp.prompt": "How would you reply?",
     "rp.good": "This one lands well.",
     "rp.bad": "This one will cause trouble.",
-    "rp.next": "Next scenario →",
+    "rp.next": "Next question →",
     "rp.again": "Start over",
+    "rp.stepUnit": "Scene",
+    "rp.score": "Score",
+    "rp.seeResult": "See result →",
+    "rp.doneTitle": "That's the round.",
+    "rp.doneTop": "Five out of five. You read the room, not just the words.",
+    "rp.doneMid":
+      "Steady. One or two lines still land wrong — that's the part worth practising.",
+    "rp.doneLow":
+      "Most of these read as the literal meaning. Run the round again and watch what changes.",
+    "rp.recap": "Your answers",
 
     "footer.note": "Chuyan Project · prototype",
     "footer.ui": "Interface",
@@ -146,12 +156,20 @@ const UI = {
     "cards.examples": "例句",
 
     "rp.title": "换你来接这句话",
-    "rp.sub": "知道意思和会回话，中间还差一步。选一个回答，看看会发生什么。",
+    "rp.sub": "知道意思和会回话，中间还差一步。五个情景，各选一句，看看你的回法会落成什么样。",
     "rp.prompt": "你会怎么回？",
     "rp.good": "这个回答很得体。",
     "rp.bad": "这个回答容易出问题。",
-    "rp.next": "换一个情景 →",
+    "rp.next": "下一题 →",
     "rp.again": "从头再来",
+    "rp.stepUnit": "情景",
+    "rp.score": "得分",
+    "rp.seeResult": "看结果 →",
+    "rp.doneTitle": "这一轮走完了。",
+    "rp.doneTop": "五题全对。你读到的是场面，不只是字面。",
+    "rp.doneMid": "基本稳。还有一两句会掉进坑里，正好是值得练的部分。",
+    "rp.doneLow": "多数还停在字面意思上。再来一轮，看看哪里变了。",
+    "rp.recap": "你的选择",
 
     "footer.note": "雏雁立项 · 原型",
     "footer.ui": "界面语言",
@@ -220,12 +238,20 @@ const UI = {
 
     "rp.title": "では、あなたが返す番",
     "rp.sub":
-      "意味がわかることと、うまく返せることは別の技能です。返しを選んで、何が起きるか見てみましょう。",
+      "意味がわかることと、うまく返せることは別の技能です。5つの場面、それぞれ一言だけ返してみましょう。",
     "rp.prompt": "どう返しますか？",
     "rp.good": "この返しは好印象です。",
     "rp.bad": "この返しは角が立ちます。",
-    "rp.next": "次のシーン →",
+    "rp.next": "次の問題 →",
     "rp.again": "最初から",
+    "rp.stepUnit": "シーン",
+    "rp.score": "スコア",
+    "rp.seeResult": "結果を見る →",
+    "rp.doneTitle": "一周、終わりです。",
+    "rp.doneTop": "5問全問正解。言葉ではなく、場の空気を読めています。",
+    "rp.doneMid": "まずまず。あと一、二問は引っかかります。そこが練習どころです。",
+    "rp.doneLow": "多くが字面どおりの受け取りでした。もう一周して、何が変わるか見てみましょう。",
+    "rp.recap": "あなたの選択",
 
     "footer.note": "雏雁プロジェクト · 試作版",
     "footer.ui": "表示言語",
@@ -275,12 +301,19 @@ const params = new URLSearchParams(location.search);
 if (params.get("ui") && UI[params.get("ui")]) uiLang = params.get("ui");
 if (params.get("teach")) teachLang = params.get("teach");
 
-/* 当前界面语言的取词函数；缺词时回落到英语，不会显示 undefined */
-function t(key) {
+/* 当前界面语言的取词函数；缺词时回落到英语，不会显示 undefined。
+   第二个参数可选，用来填 {占位符}：t("rp.step", { n: 1, total: 5 })
+   —— 轮次、得分这类数字不该写死在文案里，否则三种语言各要背一套格式 */
+function t(key, vars) {
   const pack = UI[uiLang] || UI.en;
-  const val = pack[key];
-  if (val !== undefined) return val;
-  return UI.en[key] !== undefined ? UI.en[key] : key;
+  let val = pack[key];
+  if (val === undefined) val = UI.en[key] !== undefined ? UI.en[key] : key;
+  if (vars) {
+    val = String(val).replace(/\{(\w+)\}/g, (whole, name) =>
+      vars[name] !== undefined ? vars[name] : whole
+    );
+  }
+  return val;
 }
 
 /* 从"按语言分键"的对象里取当前教学语言的内容，
