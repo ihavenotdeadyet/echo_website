@@ -698,6 +698,9 @@ function cardHTML(w, pos) {
       <div class="w-tilt">
         <div class="word-inner">
           <div class="face face-front">
+            <!-- 光泽放在正面的最底层：它只与纸底做 overlay 混合，
+                 文字压在它上面才不会被一起提亮成灰字 -->
+            <span class="w-glare" aria-hidden="true"></span>
             <div class="w-top">
               <span class="w-no">${no}</span>
               ${scene ? `<span class="w-scene">${esc(scene)}</span>` : ""}
@@ -746,7 +749,6 @@ function cardHTML(w, pos) {
             </div>
           </div>
         </div>
-        <span class="w-glare" aria-hidden="true"></span>
       </div>
     </button>`;
 }
@@ -765,27 +767,59 @@ cardGrid.addEventListener("click", (e) => {
 });
 
 /* ---- 卡片倾斜：借 Tilted Card 的物理，不引它的依赖 ----
-   数值参考它的默认值再收一半：它给 12° / perspective 800 / smoothness .6，
-   十二度压在这种大段文字的卡上会晃得难读，这里取 8°；
-   透视直接用 .word-card 上已有的 perspective，不在 transform 里重复写。
+   两处刻意的选择：
 
-   一个容易踩的坑：量矩形要量 .word-card，倾斜却发生在里面的 .w-tilt。
-   若去量被 transform 过的元素，鼠标一动 rect 就跟着变，卡会自己追自己、
-   越动越抖——分层之后 .word-card 的 rect 永远是稳的。 */
-const TILT_MAX = 10;
+   1) 不用 CSS transition，改成自己算插值（每帧向目标靠近 16%）。
+      transition 是"定时长逼近"：鼠标一停它就按曲线走完，手感是"弹一下"；
+      插值是"按距离又按帧"逼近：动得越快跟得越紧、停下时慢慢收住，
+      这就是 Tilted Card 里 smoothness 那一档的黏滞感。
+      九宫格里来回划时差别最明显——transition 会一顿一顿，插值是连续追。
 
-/* 这里原本按 prefers-reduced-motion 把幅度收到 60%，已按决定撤掉：
-   全站统一一套观感，不因设备设置而不同。取舍记录见改版记录第九节。 */
+   2) 量矩形要量 .word-card，倾斜却发生在里面的 .w-tilt。
+      若去量被 transform 过的元素，鼠标一动 rect 就跟着变，卡会自己追自己、
+      越动越抖——分层之后 .word-card 的 rect 永远是稳的。
 
-function tiltReset(card) {
-  if (!card) return;
-  card.style.setProperty("--rx", "0deg");
-  card.style.setProperty("--ry", "0deg");
-}
+   幅度 12°、透视 800（见 CSS）、最大放大 1.06：取 Tilted Card 的默认档。
+   之前那版 10° + 1.015 偏保守，看起来"知道有倾斜，但不像在动"。 */
+const TILT_MAX = 12;
+const TILT_LERP = 0.16;
+
+/* target 是鼠标指到的姿态，cur 是这一帧真正画上去的姿态 */
+const tiltTarget = { rx: 0, ry: 0, gx: 50, gy: 50, sc: 1 };
+const tiltCur = { rx: 0, ry: 0, gx: 50, gy: 50, sc: 1 };
 
 let tiltCard = null;
-let tiltQueued = false;
-let tiltPoint = { x: 0, y: 0 };
+let tiltRaf = 0;
+
+function tiltPaint(card, s) {
+  card.style.setProperty("--rx", s.rx.toFixed(2) + "deg");
+  card.style.setProperty("--ry", s.ry.toFixed(2) + "deg");
+  card.style.setProperty("--gx", s.gx.toFixed(1) + "%");
+  card.style.setProperty("--gy", s.gy.toFixed(1) + "%");
+  card.style.setProperty("--tilt-scale", s.sc.toFixed(3));
+}
+
+function tiltTick() {
+  tiltRaf = 0;
+  let busy = false;
+  for (const k in tiltTarget) {
+    const d = tiltTarget[k] - tiltCur[k];
+    if (Math.abs(d) > 0.008) {
+      tiltCur[k] += d * TILT_LERP;
+      busy = true;
+    } else {
+      tiltCur[k] = tiltTarget[k];
+    }
+  }
+  if (tiltCard) tiltPaint(tiltCard, tiltCur);
+  if (busy) tiltRaf = requestAnimationFrame(tiltTick);
+  /* 完全归位后松手，别留一个常驻 rAF 空转 */
+  else if (tiltCur.sc === 1 && tiltCur.rx === 0 && tiltCur.ry === 0) tiltCard = null;
+}
+
+function tiltKick() {
+  if (!tiltRaf) tiltRaf = requestAnimationFrame(tiltTick);
+}
 
 cardGrid.addEventListener("pointermove", (e) => {
   /* 只认鼠标。触屏和手写笔划过不该把卡片掀起来。
@@ -796,32 +830,33 @@ cardGrid.addEventListener("pointermove", (e) => {
   const card = e.target.closest(".word-card");
   if (!card) return;
 
+  /* 换卡：上一张立刻归零。不归零它就会停在半倾斜的姿态上，
+     九宫格里看起来像几张歪着没人管 */
   if (card !== tiltCard) {
-    tiltReset(tiltCard);
+    if (tiltCard) {
+      tiltCur.rx = tiltCur.ry = 0;
+      tiltCur.gx = tiltCur.gy = 50;
+      tiltCur.sc = 1;
+      tiltPaint(tiltCard, tiltCur);
+    }
     tiltCard = card;
+    tiltCur.rx = tiltTarget.rx = 0;
+    tiltCur.ry = tiltTarget.ry = 0;
+    tiltCur.sc = tiltTarget.sc = 1;
   }
-  tiltPoint = { x: e.clientX, y: e.clientY };
 
-  /* 每帧最多算一次：pointermove 在 120Hz 触控板上会刷得比渲染还快 */
-  if (tiltQueued) return;
-  tiltQueued = true;
+  const r = card.getBoundingClientRect();
+  if (!r.width) return;
+  const px = (e.clientX - r.left) / r.width;   /* 0–1 */
+  const py = (e.clientY - r.top) / r.height;
 
-  requestAnimationFrame(() => {
-    tiltQueued = false;
-    if (!tiltCard) return;
-    const r = tiltCard.getBoundingClientRect();
-    if (!r.width) return;
-
-    const px = (tiltPoint.x - r.left) / r.width;   /* 0–1 */
-    const py = (tiltPoint.y - r.top) / r.height;
-    const amp = TILT_MAX;
-
-    /* 指针在左半，左边压下去（rotateY 取负），卡片就是朝指针倾的 */
-    tiltCard.style.setProperty("--ry", ((px - 0.5) * 2 * amp).toFixed(2) + "deg");
-    tiltCard.style.setProperty("--rx", ((0.5 - py) * 2 * amp).toFixed(2) + "deg");
-    tiltCard.style.setProperty("--gx", (px * 100).toFixed(1) + "%");
-    tiltCard.style.setProperty("--gy", (py * 100).toFixed(1) + "%");
-  });
+  /* 指针在左半，左边压下去（rotateY 取负），卡片就是朝指针倾的 */
+  tiltTarget.ry = (px - 0.5) * 2 * TILT_MAX;
+  tiltTarget.rx = (0.5 - py) * 2 * TILT_MAX;
+  tiltTarget.gx = px * 100;
+  tiltTarget.gy = py * 100;
+  tiltTarget.sc = 1.06;
+  tiltKick();
 });
 
 cardGrid.addEventListener("pointerout", (e) => {
@@ -829,8 +864,15 @@ cardGrid.addEventListener("pointerout", (e) => {
   if (!card) return;
   /* 从文字挪到内边距也会触发 pointerout；relatedTarget 还在卡里就不算离开 */
   if (e.relatedTarget && card.contains(e.relatedTarget)) return;
-  tiltReset(card);
-  if (tiltCard === card) tiltCard = null;
+  if (card !== tiltCard) return;
+  /* 这里故意不把 tiltCard 置空：留着它，插值才有对象可写，
+     姿态才会慢慢收回正位而不是"啪"地定格 */
+  tiltTarget.rx = 0;
+  tiltTarget.ry = 0;
+  tiltTarget.gx = 50;
+  tiltTarget.gy = 50;
+  tiltTarget.sc = 1;
+  tiltKick();
 });
 
 /* ---- 换一批：从中间发牌（对应 Flex Carousel 的 intro: "deal"）----

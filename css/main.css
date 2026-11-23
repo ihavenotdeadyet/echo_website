@@ -1059,9 +1059,9 @@ body {
 }
 
 .word-card {
-  /* 900 而不是 1200：透视越近，倾斜的"厚度"越明显。
-     1200 下 10° 只让顶边窄 1%，肉眼等于没动——第一版就是这么翻车的 */
-  perspective: 900px;
+  /* 800 而不是 1200：透视越近，倾斜的"厚度"越明显。
+     1200 下同样的角度只让顶边窄 1%，肉眼等于没动——第一版就是这么翻车的 */
+  perspective: 800px;
   /* 300 = 顶部编号行 + 中间词 + 底部例句与提示。
      正面不再是"垂直居中"，所以高度可以比旧的 340 收下来，
      背面讲解按行截断（见 .b-text），改文案后仍需复测 */
@@ -1077,7 +1077,10 @@ body {
 /* 倾斜层：perspective 在外层 .word-card 上，这里只负责两个角的旋转。
    翻面仍然在 .word-inner 上——两层各管一件事，鼠标移动才不会
    和 rotateY(180deg) 抢同一个 transform。
-   0.18s 的过渡就是 Tilted Card 里 smoothness 那档手感：跟手，但收得住。 */
+
+   **这里刻意没有 transition。** 姿态由 app.js 每帧插值写进 --rx/--ry/--tilt-scale，
+   再加 CSS 过渡等于两层平滑叠在一起：每帧都重启一次过渡，越快速移动越糊。
+   插值那套"按距离逼近"才有跟手又黏滞的手感。 */
 .w-tilt {
   position: relative;
   width: 100%;
@@ -1086,37 +1089,45 @@ body {
   transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg))
              scale(var(--tilt-scale, 1));
   transform-origin: center;
-  transition: transform 0.18s cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 
 /* 只在悬停时才提升为合成层：九张卡常驻 will-change 等于白占显存 */
-.word-card:hover .w-tilt {
-  will-change: transform;
-  --tilt-scale: 1.015;
-}
+.word-card:hover .w-tilt { will-change: transform; }
 
-/* 光泽：跟着指针走的一小片柔光。纸白卡上不能真打一团白——看不见；
-   做法是整张压 9% 的暖灰，再在指针处"挖"出一块亮，于是亮的地方才显出来。
-   0.5 的透明度是上限，再高就像覆了塑料膜。 */
+/* 光泽：跟着指针走的一小片反光。
+   三个要点：
+   ① 长在 .face-front 里面（见 app.js 的 cardHTML），随正面一起翻转，
+      翻到背面时被 backface-visibility 一起藏掉——之前挂在倾斜层上，
+      翻面时它不转，就停在半空给背面染了半张色。
+   ② 用 overlay 混合，不用普通透明度。纸底 #FAF7F0 已经接近纯白，
+      普通叠加只差 5 个色阶，肉眼等于没有；overlay 会把亮部推向纯白，
+      才看得出"有一片光在纸面上滑过"。
+   ③ 不再用整张压暖灰——那层会让纸面整体偏色，正是"色调一半"的另一半来源。 */
 .w-glare {
   position: absolute;
   inset: 0;
-  border-radius: var(--r);
+  /* -1 + 父级 isolation：沉在纸底之上、文字之下。
+     写 0 会盖住文字（定位元素绘在行内内容之后），
+     写 2 更是直接压在最上层把字洗淡 */
+  z-index: -1;
   pointer-events: none;
   opacity: 0;
-  transition: opacity 0.25s ease;
-  /* 抬高 1px：和正面共面会打架（翻面时尤其明显） */
-  transform: translateZ(1px);
+  transition: opacity 0.3s ease;
+  mix-blend-mode: overlay;
   background:
     radial-gradient(
-      circle 300px at var(--gx, 50%) var(--gy, 50%),
-      rgba(255, 255, 255, 1),
-      rgba(255, 255, 255, 0) 58%
+      circle 130px at var(--gx, 50%) var(--gy, 50%),
+      rgba(255, 255, 255, 0.8),
+      rgba(255, 255, 255, 0) 72%
     ),
-    rgba(120, 104, 76, 0.09);
+    radial-gradient(
+      circle 330px at var(--gx, 50%) var(--gy, 50%),
+      rgba(255, 255, 255, 0.42),
+      rgba(255, 255, 255, 0) 66%
+    );
 }
 
-.word-card:hover .w-glare { opacity: 0.5; }
+.word-card:hover .w-glare { opacity: 1; }
 
 .word-inner {
   position: relative;
@@ -1142,17 +1153,33 @@ body {
   box-shadow: var(--shadow);
   transition: border-color 0.2s, background 0.2s, box-shadow 0.2s;
   overflow: hidden;
+  /* 建立独立的混合上下文：光泽的 overlay 只和这张纸的底色混，
+     而且可以沉到背景与文字之间（z-index:-1），不把文字一起提亮 */
+  isolation: isolate;
 }
 
-/* 悬停：底色 + 边框 + 抬起，三件事一起做。
-   只用 border-color 从 1.9:1 跳到 16:1 是硬闪；
-   这里用 translate 属性而不是 transform，才不会和翻面的 rotateY 打架 */
+/* 悬停：边框收紧 + 抬起的影子。
+   底色交给下面两条分开写——正面要留出提亮空间，背面不需要 */
+.word-card:hover,
+.word-card:focus-visible {
+  /* 放大到 1.06 后边缘会伸进相邻卡的地盘，
+     不抬层级就会被后一张盖住一条边 */
+  z-index: 2;
+}
+
 .word-card:hover .face {
   border-color: var(--ink-2);
-  background: #FDFCF9;
   box-shadow: var(--shadow-lift);
 }
-.word-card:hover .word-inner { translate: 0 -2px; }
+
+/* 正面悬停时略微"沉"一点（#FFFFFF → #F8F5ED）。
+   纯白上没有白光可言：255 已经到顶，overlay 再怎么叠都是 255。
+   压下去 10 个色阶，光斑才有地方显出来——这也是纸感的来源：
+   受光的纸面本来就不是纯白，边缘总比中心暗。 */
+.word-card:hover .face-front { background: #F8F5ED; }
+.word-card:hover .face-back { background: #FDFCF9; }
+/* 抬起交给 --tilt-scale（1.06）与阴影，不再额外 translate：
+   两者叠加会飘得太高，且 translate 和 JS 写的 scale 在同一层，容易互相抵消观感 */
 
 /* ---- 正面：三段式，上中下各归其位 ----
    旧版是整块垂直居中，九张卡各自居中，词基线随字数上下浮动，
