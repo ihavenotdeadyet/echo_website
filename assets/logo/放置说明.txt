@@ -1,0 +1,10 @@
+本目录存放品牌类资源，放进来即可生效（或按注释启用）：
+
+1. favicon.ico        —— 浏览器标签页图标。
+                        index.html 的 <head> 里已写好引用，文件放进来即生效，无需改代码。
+                        建议 32×32 或 48×48 的 .ico（也可用 .png，但需同步改 index.html 里的 link 标签）。
+
+2. logo.svg / logo.png —— 品牌 LOGO。
+                        目前首屏是纯文字「ECHO · 弦外之音」。
+                        图片放进来后，按 index.html 中 hero 区的「LOGO 挂载点」注释，
+                        在 <h1 class="hero-brand"> 内加一行 <img> 即可显示。

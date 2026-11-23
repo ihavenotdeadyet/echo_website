@@ -1,0 +1,9 @@
+本目录存放 Web 字体文件：
+
+Noto Serif SC（思源宋体）woff2 —— 页面字体栈首选字体，不放的话读者机器上没装时会回落到宋体。
+放进来后，打开 css/main.css 拉到最末尾，取消 @font-face 模板的注释即可生效，无需改其他文件。
+
+下载地址：https://fonts.google.com/noto/specimen/Noto+Serif+SC
+所需字重与文件名（main.css 里已按此命名写好）：
+  NotoSerifSC-Regular.woff2   （400 常规）
+  NotoSerifSC-SemiBold.woff2  （600 半粗，标题/词用）

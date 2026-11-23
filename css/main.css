@@ -1,0 +1,1614 @@
+/* =========================================================
+   Echo · 样式表（C1 双语对照版）
+   ---------------------------------------------------------
+   风格要点：白纸打底、中英双栏、中间一条细线分开。
+   中文用宋体，英文讲解用 Georgia 斜体。
+   改全局配色只需要动下面这一组变量。
+   ========================================================= */
+
+:root {
+  /* 颜色
+     ---------------------------------------------------------------
+     墨阶五档，是按"在纸白底上的对比度"定的，不是按好看程度随手调的：
+       ink     16.24:1  标题、词、主按钮底
+       ink-2    9.65:1  正文、英文讲解
+       ink-3  ≈ 7.2:1  引导语、次级按钮文字（拆分时补定义，此前漏了）
+       muted    5.27:1  次级说明（AA 正文达标；旧值 #8C877B 只有 3.46:1）
+       ink-4    2.84:1  仅装饰：编号、圆点、括号
+       line     1.93:1  卡片边框、可感知的分隔（旧值 1.51:1 在真机上等于没画）
+       line-2   1.28:1  卡内极淡分隔
+     想整体压暗/提亮，只改这一组即可。 */
+  --paper:    #FCFBF7;   /* 页面底色：接近纸白 */
+  --paper-2:  #F4F1E9;   /* 次级底 */
+  --card:     #FFFFFF;   /* 卡片底 */
+  --ink:      #1F1D1A;   /* 主文字 */
+  --ink-2:    #46423A;   /* 次级文字 */
+  --ink-3:    #5A554B;   /* 第三档墨 ≈7.2:1：介于正文与辅助之间。拆分时补定义——此前被 .empty-lead / .res-again 引用但 :root 里漏了，声明会静默失效 */
+  --muted:    #6E695E;   /* 辅助文字：5.27:1 */
+  --ink-4:    #9C9689;   /* 装饰性文字：编号、计数 */
+  --line:     #BFB7A5;   /* 可感知的分隔线：1.93:1 */
+  --line-2:   #E4DFD3;   /* 更淡的分隔线 */
+  --brown:    #8A6E4B;   /* 眉标用的暖褐（C1 样张里唯一的"颜色"） */
+  --red:      #B23A2B;   /* 仅用于错误 / 不恰当选项，不作装饰 */
+  --red-soft: #F3E4E0;
+  --ok:       #3F7A5A;
+  --ok-soft:  #E9F1EB;
+
+  /* 字体 */
+  /* 字体：
+     汉字优先用中文字体（被解码的原文是中文，字形要准），
+     日文字体只负责接管假名，所以排在衬线/无衬线列表的中段。 */
+  --serif: "Noto Serif SC", "Songti SC", "Source Han Serif SC", "SimSun",
+           "Yu Mincho", "Hiragino Mincho ProN", "Noto Serif JP", Georgia, serif;
+  --en:    Georgia, "Times New Roman", "Songti SC", serif;
+  --sans:  system-ui, -apple-system, "Segoe UI", "Helvetica Neue",
+           "PingFang SC", "Microsoft YaHei", "Yu Gothic", "Hiragino Sans",
+           "Noto Sans JP", sans-serif;
+
+  /* 尺寸
+     ---------------------------------------------------------------
+     正文类字号只留这几档：11 / 12 / 13(仅密集段落) / 14 / 15 / 16。
+     标题类（19 / 24）和展示类（32 / 34）按组件各自定，不参与统一。
+     旧版有 23 个字号取值，其中 12 / 12.5 / 13 / 13.5 肉眼无法区分。 */
+  --t-micro: 11px;       /* 全大写小标、编号、提示 */
+  --t-meta:  12px;       /* 计数、页脚、置信度 */
+  --t-dense: 13px;       /* 仅词卡背面这种"容不下就截断"的密集段落 */
+  --t-small: 14px;       /* 次级说明、列表里的小字 */
+  --t-body:  15px;       /* 英文讲解、段落 */
+  --t-lead:  16px;       /* 中文正文、原句、输入框、按钮 */
+  --t-h3:    19px;       /* 卡内小标题 */
+  --t-h2:    24px;       /* 板块标题 */
+
+  /* 间距：8 基点 + 4 半档，只允许这几个值 */
+  --s1: 4px;  --s2: 8px;  --s3: 12px; --s4: 16px;
+  --s6: 24px; --s8: 32px; --s12: 48px; --s16: 64px;
+
+  --r: 0;                /* C1 是硬边版式，不留圆角 */
+  --shadow: 0 1px 2px rgba(31, 29, 26, 0.04);
+  --tabs-h: 55px;        /* 吸顶页签高度，结果卡滚动定位要用 */
+}
+
+/* 键盘焦点：全站统一兜底，个别组件需要自定义再覆盖。
+   之前的版本只有 .card-refresh 一处有焦点样式，等于键盘用户看不见光标在哪 */
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html { scroll-behavior: smooth; }
+
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 16px;
+  line-height: 1.7;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+.wrap {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 0 28px;
+}
+
+/* ============ 顶部 ============ */
+.hero {
+  /* 上 48 / 下 32：桌面 802 高的小本上，输入框正好能压进首屏 */
+  padding: var(--s12) 0 var(--s8);
+  border-bottom: 1px solid var(--line);
+}
+
+/* 首屏标题：ECHO · 弦外之音 是主标题，
+   「Grammar perfect. Communication off.」降为副标题 */
+.hero-brand {
+  font-family: var(--serif);
+  font-size: clamp(38px, 6.4vw, 58px);
+  line-height: 1.08;
+  font-weight: 600;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  /* gap 里有一部分被 .hb-en 的负 margin 抵掉了，实际留白略小于这个值 */
+  gap: 2px 20px;
+  margin-bottom: 14px;
+}
+
+.hb-en {
+  /* 字距拉开更像品牌标；末字后多出的那点空隙用负 margin 收回来 */
+  letter-spacing: 0.14em;
+  margin-right: -0.14em;
+}
+
+.hb-cn {
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: 0.3em;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.hero-sub {
+  font-family: var(--serif);
+  font-size: clamp(19px, 2.5vw, 24px);
+  line-height: 1.46;
+  font-weight: 500;
+  color: var(--ink-2);
+  max-width: 560px;
+}
+
+/* ---- 首屏双语对照：C1 的招牌结构 ----
+   上下各一条横线，中间一条竖线，左中文右讲解。 */
+.duo {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin-top: var(--s8);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.duo-col {
+  padding: var(--s6) var(--s8) var(--s6) 0;
+  font-family: var(--serif);
+}
+
+.duo-col-r {
+  padding: var(--s6) 0 var(--s6) var(--s8);
+  border-left: 1px solid var(--line);
+  font-family: var(--en);
+}
+
+/* 左右是同一门语言时（中文界面 + 中文讲解），对照栏没有信息量，
+   收成单栏，不假装对照 */
+.duo.is-single { grid-template-columns: 1fr; }
+.duo.is-single .duo-col-r { display: none; }
+
+.duo-h {
+  font-family: var(--sans);
+  font-size: var(--t-micro);
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: var(--s3);
+}
+
+.duo-q {
+  font-family: var(--serif);
+  font-size: 32px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0.02em;
+  margin-bottom: 2px;
+}
+
+.duo-q-en {
+  font-family: var(--en);
+  font-style: italic;
+  font-weight: 400;
+  font-size: 24px;
+  color: var(--ink-2);
+}
+
+.duo-item { margin-top: var(--s4); }
+
+.duo-k {
+  display: block;
+  font-family: var(--sans);
+  font-size: var(--t-micro);
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: var(--s1);
+}
+
+.duo-v {
+  display: block;
+  font-size: var(--t-lead);
+  line-height: 1.7;
+  color: var(--ink);
+}
+
+.hero-meta {
+  margin-top: var(--s6);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s3);
+  font-size: var(--t-meta);
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.hero-meta i {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--line);
+  display: block;
+}
+
+/* ---- 品牌区在非首页时收成一条细横（561px 以上） ----
+   首屏的品牌区是"封面"，解码页需要它立住调性。
+   但切到词卡或角色扮演时，用户已经进入工作状态，
+   593px 的封面会把第一屏内容整个推到折线以下（手机上更极端）。
+   这里把它压到 ~76px：只剩 ECHO · 弦外之音 和一条底线。
+   用 max-height 而不是 display:none，是为了让收起有个动作，
+   否则页面会"跳"一下——切换板块本来就该是滑动，不是闪断。 */
+@media (min-width: 561px) {
+  .hero { transition: padding 0.26s ease; }
+  .hero-brand { transition: font-size 0.26s ease, margin-bottom 0.26s ease; }
+
+  .hero-sub,
+  .duo,
+  .hero-meta {
+    overflow: hidden;
+    transition: max-height 0.3s ease, opacity 0.22s ease, margin-top 0.3s ease,
+      border-width 0.3s ease;
+  }
+  .hero-sub { max-height: 150px; }
+  .duo { max-height: 520px; }
+  .hero-meta { max-height: 80px; }
+
+  body[data-view="cards"] .hero,
+  body[data-view="roleplay"] .hero { padding: var(--s6) 0 var(--s4); }
+
+  body[data-view="cards"] .hero-brand,
+  body[data-view="roleplay"] .hero-brand {
+    font-size: 22px;
+    gap: 2px var(--s3);
+    margin-bottom: 0;
+  }
+
+  body[data-view="cards"] .hb-cn,
+  body[data-view="roleplay"] .hb-cn { font-size: 12px; letter-spacing: 0.22em; }
+
+  body[data-view="cards"] .hero-sub,
+  body[data-view="cards"] .duo,
+  body[data-view="cards"] .hero-meta,
+  body[data-view="roleplay"] .hero-sub,
+  body[data-view="roleplay"] .duo,
+  body[data-view="roleplay"] .hero-meta {
+    max-height: 0;
+    opacity: 0;
+    margin-top: 0;
+    border-width: 0;
+  }
+}
+
+/* ============ 标签栏 ============ */
+.tabs {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: rgba(252, 251, 247, 0.94);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--line);
+}
+
+/* 左边三个页签，右边界面语言：页签管"去哪"，语言管"用哪种语言看" */
+.tabs-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s6);
+}
+
+.tabs-list { display: flex; gap: 34px; }
+
+/* ---- 界面语言：三格分段控件 ----
+   一格一个语言，当前语言是深底。不用下拉是因为选项只有三个，
+   分段控件把"有哪些语言"直接摊开，不用先点开才知道。
+   高度刻意做到 ~26px：它是个开关，不该跟页签抢注意力。 */
+.seg-wrap {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  flex: 0 0 auto;
+}
+
+/* 桌面藏起来：它挨着页签，本身就是"语言"的意思，再加字就啰嗦了 */
+.seg-label { display: none; }
+
+.seg {
+  display: inline-flex;
+  flex: 0 0 auto;
+  border: 1px solid var(--line);
+  background: var(--card);
+}
+
+.seg-btn {
+  appearance: none;
+  border: none;
+  border-left: 1px solid var(--line);
+  background: none;
+  padding: 5px 10px;
+  font-family: var(--sans);
+  font-size: var(--t-micro);
+  letter-spacing: 0.06em;
+  line-height: 1.4;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background 0.16s, color 0.16s;
+}
+
+.seg-btn:first-child { border-left: none; }
+
+.seg-btn:hover { color: var(--ink); background: var(--paper-2); }
+
+/* 当前语言用深底：这是全站唯一一处"色块"，因为它必须一眼看出选的是哪个 */
+.seg-btn[aria-pressed="true"],
+.seg-btn[aria-pressed="true"]:hover {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.tab {
+  appearance: none;
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  padding: 16px 0;
+  font-family: var(--sans);
+  font-size: var(--t-small);
+  letter-spacing: 0.01em;
+  color: var(--muted);
+  cursor: pointer;
+  display: flex;
+  align-items: baseline;
+  gap: var(--s2);
+  transition: color 0.2s, border-color 0.2s;
+}
+
+.tab-num {
+  font-family: var(--en);
+  font-size: var(--t-micro);
+  color: var(--ink-4);
+  transition: color 0.2s;
+}
+
+.tab:hover { color: var(--ink-2); }
+
+.tab.is-active {
+  color: var(--ink);
+  border-bottom-color: var(--ink);
+  font-weight: 600;
+}
+
+.tab.is-active .tab-num { color: var(--ink); }
+
+/* ============ 板块通用 ============ */
+.view { display: none; padding: var(--s8) 0 var(--s12); }
+
+.view.is-active { display: block; animation: fadeUp 0.35s ease both; }
+
+@keyframes fadeUp {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+.section-head { margin-bottom: var(--s8); }
+
+/* 章节眉标：01 ─── Decode a line
+   三个板块各有一枚，让「我现在在哪个版块」不用回去看吸顶页签；
+   编号用 --ink-4（装饰级），文字用 --muted（正文级），层次才立得住 */
+.sh-kicker {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  margin-bottom: var(--s2);
+  font-family: var(--sans);
+  font-size: var(--t-micro);
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.sh-no {
+  font-family: var(--en);
+  font-size: var(--t-meta);
+  font-weight: 400;
+  letter-spacing: 0.08em;
+  color: var(--ink-4);
+}
+
+.sh-rule {
+  width: 28px;
+  height: 1px;
+  background: var(--line);
+}
+
+.section-head h2 {
+  font-family: var(--serif);
+  font-size: var(--t-h2);
+  font-weight: 600;
+  line-height: 1.3;
+  margin-bottom: var(--s2);
+}
+
+.section-head p { color: var(--muted); font-size: var(--t-body); max-width: 560px; }
+
+/* ============ 01 场景解码 ============ */
+.input-row { display: flex; gap: 10px; }
+
+#decodeInput {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--sans);
+  font-size: 16px;
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  padding: 14px 16px;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+#decodeInput::placeholder { color: var(--muted); }
+
+#decodeInput:focus {
+  outline: none;
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px rgba(31, 29, 26, 0.06);
+}
+
+.btn {
+  appearance: none;
+  border: none;
+  border-radius: var(--r);
+  background: var(--ink);
+  color: var(--paper);
+  font-family: var(--sans);
+  font-size: var(--t-small);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  padding: 14px 24px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.2s, transform 0.1s;
+}
+
+/* 只改明度、不改色相：红色是全站唯一表示"错误"的颜色，
+   主按钮悬停变红等于每次点击都在暗示出错 */
+.btn:hover { background: #000; }
+.btn:active { transform: translateY(1px); }
+.btn:disabled { opacity: 0.4; cursor: default; }
+
+/* 示例 chips：住在空状态里，不再是独立的一行。
+   作为 flex 子项时默认 min-width:auto，内容一长就撑出容器，
+   外面那层虽然 wrap 也救不回来——必须显式允许收缩，chips 才会真的换行 */
+.chips { display: flex; flex-wrap: wrap; gap: 8px; flex: 1; min-width: 0; }
+
+.chip {
+  appearance: none;
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  padding: 6px 14px;
+  font-family: var(--serif);
+  font-size: var(--t-small);
+  color: var(--ink-2);
+  cursor: pointer;
+  transition: border-color 0.16s, color 0.16s, background 0.16s;
+}
+
+.chip:hover {
+  border-color: var(--ink);
+  color: var(--ink);
+  background: var(--paper-2);
+}
+
+/* ---- 结果卡片：左中右英双栏 ---- */
+.result {
+  margin-top: var(--s8);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  padding: 0;
+  box-shadow: var(--shadow);
+  /* 不能用 overflow:hidden——它会成为滚动容器，左栏的 sticky 立刻失效。
+     这里本来也不需要它裁圆角（--r 是 0），只用来兜住子元素背景，clip 即可 */
+  overflow: clip;
+  /* 解码后自动滚到这里时，别被吸顶页签压住 */
+  scroll-margin-top: calc(var(--tabs-h) + var(--s6));
+}
+
+/* 空状态 = 第一次点击的入口，不是占位符。
+   一句引导 + 一排示例，约 95px；原来是「示例行 44 + 空框 110」= 154px，
+   两处都在描述同一件事，而框里那句灰字点不动 */
+.result.is-empty {
+  background: none;
+  border-style: dashed;
+  box-shadow: none;
+  padding: var(--s4) var(--s6);
+  text-align: left;
+}
+
+.empty-lead {
+  color: var(--ink-3);
+  font-size: var(--t-small);
+  line-height: 1.6;
+  margin-bottom: var(--s3);
+}
+
+.result-empty { color: var(--muted); font-size: var(--t-small); }
+
+/* 出错时这行字直接落在结果卡里（.result 自身 padding 是 0），补一点内边距 */
+.result > .result-empty {
+  padding: var(--s6) var(--s6) 0;
+  color: var(--red);
+}
+
+/* 解码中的骨架条：比一行 "Reading it..." 更能说明"在做什么"，
+   也给结果卡预留了高度，结果出现时页面不会突然跳一下 */
+.sk { display: flex; flex-direction: column; gap: var(--s3); }
+.sk span {
+  display: block;
+  height: 14px;
+  background: linear-gradient(90deg, var(--line-2) 0%, var(--paper-2) 50%, var(--line-2) 100%);
+  background-size: 200% 100%;
+  animation: skShimmer 1.1s linear infinite;
+}
+.sk span:nth-child(1) { width: 42%; }
+.sk span:nth-child(2) { width: 92%; }
+.sk span:nth-child(3) { width: 76%; }
+
+@keyframes skShimmer {
+  from { background-position: 120% 0; }
+  to   { background-position: -20% 0; }
+}
+
+.res-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s4);
+  padding: var(--s4) var(--s6);
+  border-bottom: 1px solid var(--line-2);
+}
+
+/* 语料条目的上文：一行小字交代场景与说话人，下面引一句对方原话 */
+.res-ctx {
+  padding: var(--s4) var(--s6);
+  border-bottom: 1px solid var(--line-2);
+  background: var(--paper-2);
+}
+
+.res-ctx-head {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  margin-bottom: var(--s2);
+  font-family: var(--sans);
+  font-size: var(--t-micro);
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.ctx-scene { color: var(--brown); }
+
+.ctx-rel {
+  color: var(--muted);
+}
+
+.ctx-rel::before {
+  content: "·";
+  margin-right: 8px;
+  color: var(--line);
+}
+
+.ctx-speaker::before {
+  content: "·";
+  margin-right: 8px;
+  color: var(--line);
+}
+
+.ctx-src {
+  margin-left: auto;
+  letter-spacing: 0.1em;
+  color: var(--line);
+}
+
+.ctx-line {
+  font-family: var(--serif);
+  font-size: var(--t-lead);
+  line-height: 1.75;
+  color: var(--ink-2);
+  padding-left: var(--s3);
+  border-left: 2px solid var(--brown);
+}
+
+/* 用户自己描述的场合：下面给的是通用读法，得说清楚 */
+.res-ctx.is-custom .ctx-line { border-left-color: var(--line); color: var(--muted); }
+
+.ctx-note {
+  margin-top: var(--s2);
+  padding-left: var(--s3);
+  font-size: var(--t-meta);
+  line-height: 1.7;
+  color: var(--muted);
+}
+
+/* 原句里真正承载潜台词的那个词，用一道淡褐底线压出来 */
+.tgt { background: linear-gradient(transparent 64%, #E9DFCE 64%); }
+
+/* 目标短语在对方嘴里时，标一句「室友 说」，避免误以为是自己讲过的话 */
+.res-who {
+  margin-bottom: var(--s2);
+  font-family: var(--sans);
+  font-size: var(--t-micro);
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--brown);
+}
+
+.res-zh {
+  font-family: var(--serif);
+  font-size: 34px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: 0.02em;
+  word-break: break-word;
+}
+
+/* 语料里常是整句（"这周有点忙，改天吧。"），34px 会撑破窄栏 */
+.res-zh.is-long {
+  font-size: 22px;
+  line-height: 1.6;
+  text-wrap: balance;
+}
+
+.res-pinyin {
+  display: block;
+  font-family: var(--en);
+  font-size: var(--t-small);
+  font-style: italic;
+  color: var(--muted);
+  letter-spacing: 0.02em;
+  margin-top: var(--s1);
+}
+
+.res-surface-wrap {
+  margin-top: var(--s6);
+  padding-top: var(--s4);
+  border-top: 1px solid var(--line);
+}
+
+.tag {
+  font-family: var(--sans);
+  font-size: var(--t-micro);
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  padding: 4px 12px;
+  white-space: nowrap;
+}
+
+.conf {
+  font-size: var(--t-micro);
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.conf b { font-weight: 600; color: var(--ink-2); }
+
+/* 双栏主体：左边中文表层，右边英文讲解，中间一条线。
+   左栏 230 → 244：原句 34px 时 230 放不下四字以上，会提前折行 */
+.res-body {
+  display: grid;
+  grid-template-columns: 244px 1fr;
+  align-items: start;
+}
+
+/* 左栏 sticky：右栏长得多的时候，原句跟着视口走。
+   原句是整张卡的主语，不能因为右栏长就被滚出屏幕。
+   注意祖先 .result 用的是 overflow:clip 而不是 hidden，否则 sticky 会失效 */
+.res-left {
+  padding: var(--s6);
+  border-right: 1px solid var(--line);
+  position: sticky;
+  top: calc(var(--tabs-h) + var(--s6));
+  align-self: start;
+}
+
+.res-right { padding: var(--s6); }
+
+/* 同一句话的其他场景：横向一排小方按钮，点了直接换一条 */
+.res-more {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s3);
+  padding: var(--s3) var(--s6);
+  border-top: 1px solid var(--line-2);
+}
+
+.res-more .res-label { margin-bottom: 0; }
+
+.more-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.more-chip {
+  appearance: none;
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  padding: 5px 12px;
+  font-family: var(--sans);
+  font-size: var(--t-meta);
+  color: var(--ink-2);
+  cursor: pointer;
+  transition: border-color 0.16s, color 0.16s;
+}
+
+.more-chip:hover {
+  border-color: var(--brown);
+  color: var(--ink);
+}
+
+/* 结果卡底部：把示例召回来。示例现在只在空状态里出现，
+   看完结果想再挑一个，得有路回去——这一点比省下的高度重要。
+   上面是「同一句，换个场景」那排小方按钮，两者离太近会被读成同一组，
+   所以这里只靠留白分开，不再加第二条横线 */
+.res-foot {
+  padding: var(--s4) var(--s6) var(--s6);
+}
+
+.res-again {
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: var(--s2) 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--sans);
+  font-size: var(--t-meta);
+  color: var(--ink-3);
+  cursor: pointer;
+  transition: color 0.16s;
+}
+
+.res-again:hover { color: var(--ink); }
+
+.res-again .ra-i {
+  font-size: 13px;
+  line-height: 1;
+}
+
+.res-label {
+  font-size: var(--t-micro);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-weight: 600;
+  margin-bottom: var(--s2);
+}
+
+.res-surface {
+  font-family: var(--serif);
+  font-size: var(--t-lead);
+  line-height: 1.75;
+  color: var(--ink);
+}
+
+.res-block + .res-block { margin-top: var(--s6); }
+
+.res-right p {
+  font-family: var(--en);
+  font-size: var(--t-body);
+  line-height: 1.75;
+  color: var(--ink-2);
+}
+
+.res-right .lead { color: var(--ink); }
+
+/* 替代表达 */
+.replies { list-style: none; }
+
+.replies li {
+  padding: var(--s2) 0 var(--s2) var(--s4);
+  border-left: 2px solid var(--line);
+  font-size: var(--t-small);
+}
+
+.replies li + li { margin-top: var(--s1); }
+
+.replies .rz {
+  font-family: var(--serif);
+  font-size: var(--t-lead);
+  color: var(--ink);
+  display: block;
+  line-height: 1.5;
+}
+
+.replies .re {
+  font-family: var(--en);
+
+  font-size: var(--t-meta);
+  color: var(--muted);
+  display: block;
+  margin-top: 2px;
+}
+
+/* ============ 01b 解码前的场景提问 ============ */
+/* 同一个词在两段对话里意思不同时先问一句。整块和结果卡同宽同框，
+   看起来是同一张纸上多翻出的一页，而不是另弹一个对话框 */
+.ask {
+  margin-top: var(--s8);
+  padding: var(--s6);
+  background: var(--card);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  scroll-margin-top: calc(var(--tabs-h) + var(--s6));
+  /* 这里不加淡入动画：这块是点击后新建的元素，动画在某些环境下
+     会停在首帧（opacity: 0），看起来就是"点完出现一片空白" */
+}
+
+.ask-foot { margin-top: var(--s4); }
+
+.ask-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s4);
+  margin-bottom: var(--s4);
+}
+
+.ask-kicker {
+  font-family: var(--sans);
+  font-size: var(--t-micro);
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--brown);
+}
+
+.ask-word {
+  font-family: var(--serif);
+  font-size: var(--t-body);
+  color: var(--muted);
+  letter-spacing: 0.04em;
+}
+
+.ask-title {
+  font-family: var(--serif);
+  font-size: var(--t-h3);
+  font-weight: 600;
+  line-height: 1.4;
+  margin-bottom: var(--s2);
+}
+
+.ask-sub {
+  max-width: 560px;
+  margin-bottom: var(--s6);
+  font-size: var(--t-small);
+  line-height: 1.8;
+  color: var(--muted);
+}
+
+.ask-opts { display: flex; flex-direction: column; gap: var(--s2); }
+
+.ask-opt {
+  display: block;
+  width: 100%;
+  padding: 14px var(--s4);
+  text-align: left;
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  cursor: pointer;
+  transition: border-color 0.16s, background 0.16s;
+  font-family: var(--sans);
+}
+
+.ask-opt:hover {
+  border-color: var(--ink-2);
+  background: var(--paper-2);
+}
+
+.ask-opt.is-picked { border-color: var(--brown); }
+
+.ao-t {
+  display: block;
+  margin-bottom: var(--s1);
+  font-family: var(--serif);
+  font-size: var(--t-lead);
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.ao-d {
+  display: block;
+  font-size: var(--t-small);
+  line-height: 1.65;
+  color: var(--muted);
+}
+
+/* "其他"不抢戏，但也要看得出是这条路上的出口 */
+.ask-opt.is-other .ao-t { color: var(--brown); }
+
+.ask-custom {
+  display: flex;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.ask-custom[hidden] { display: none; }
+
+.ask-custom input {
+  flex: 1;
+  min-width: 0;
+  padding: 13px 14px;
+  font-family: var(--sans);
+  font-size: 15px;
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+}
+
+.ask-custom input:focus {
+  outline: none;
+  border-color: var(--ink-2);
+}
+
+.ask-custom .btn { flex: none; padding: 14px 22px; }
+
+/* ============ 02 每日词卡 ============ */
+
+/* 一屏九张，三列。平板两列、手机一列，见文件末尾的断点 */
+.card-stage { display: flex; flex-direction: column; align-items: stretch; }
+
+.card-grid {
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s4);
+}
+
+/* 换卡后的入场动画：只在点了刷新之后挂，首屏不挂，
+   免得动画没跑完时停在首帧变成一张空白卡。
+
+   "发牌"读不读得出来，取决于三个量能不能被人眼分辨：
+   起始位移要够（18px，8px 在 300ms 里基本看不出动）、
+   单张时长要够（0.38s）、张与张的间隔要够（45ms，24ms 太密）。
+   九张合计 0.38 + 8×0.045 ≈ 0.74s，刚好一次呼吸的长度。
+   透明度在 60% 处就到位：卡片不要一路半透明地飞，那是"加载中"的语义。 */
+@keyframes cardSwap {
+  from { opacity: 0; transform: translateY(18px) scale(0.97); }
+  60%  { opacity: 1; }
+  to   { opacity: 1; transform: none; }
+}
+
+/* 只有透明度、没有位移：给"减少动态效果"用的同一套节奏 */
+@keyframes cardFade {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+.card-grid.is-swapped .word-card {
+  animation: cardSwap 0.38s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+  animation-delay: calc(var(--i, 0) * 45ms);
+}
+
+.card-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--s4);
+  margin-top: var(--s6);
+}
+
+.card-refresh {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  font-family: var(--sans);
+  font-size: var(--t-small);
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  padding: 8px var(--s4);
+  cursor: pointer;
+  transition: border-color 0.2s, color 0.2s;
+}
+
+.card-refresh:hover { border-color: var(--ink); }
+
+.card-refresh:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.cr-icon {
+  display: inline-block;
+  font-size: var(--t-lead);
+  line-height: 1;
+  transition: transform 0.35s ease;
+}
+
+/* 按下去时图标转一圈，作为"确实换了"的即时反馈 */
+.card-refresh:active .cr-icon { transform: rotate(180deg); }
+
+.card-count {
+  font-family: var(--en);
+  font-size: var(--t-meta);
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+.word-card {
+  perspective: 1200px;
+  /* 300 = 顶部编号行 + 中间词 + 底部例句与提示。
+     正面不再是"垂直居中"，所以高度可以比旧的 340 收下来，
+     背面讲解按行截断（见 .b-text），改文案后仍需复测 */
+  height: 300px;
+  cursor: pointer;
+  background: none;
+  border: none;
+  padding: 0;
+  font-family: inherit;
+  text-align: left;
+}
+
+.word-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transition: transform 0.42s cubic-bezier(0.4, 0.1, 0.2, 1), translate 0.2s ease;
+  transform-style: preserve-3d;
+}
+
+.word-card.is-flipped .word-inner { transform: rotateY(180deg); }
+
+.face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  background: var(--card);
+  box-shadow: var(--shadow);
+  transition: border-color 0.2s, background 0.2s;
+  overflow: hidden;
+}
+
+/* 悬停：底色 + 边框 + 抬起，三件事一起做。
+   只用 border-color 从 1.9:1 跳到 16:1 是硬闪；
+   这里用 translate 属性而不是 transform，才不会和翻面的 rotateY 打架 */
+.word-card:hover .face { border-color: var(--ink-2); background: #FDFCF9; }
+.word-card:hover .word-inner { translate: 0 -2px; }
+
+/* ---- 正面：三段式，上中下各归其位 ----
+   旧版是整块垂直居中，九张卡各自居中，词基线随字数上下浮动，
+   一行扫过去没有共同的水平线——九宫格的秩序感就是这么丢的。
+   改成 auto / 1fr / auto 之后，词永远落在中间那一行的正中。 */
+.face-front {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: var(--s3);
+}
+
+.w-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s2);
+  min-height: 16px;
+}
+
+/* 编号即"收藏进度"：133 个词里的第几个 */
+.w-no {
+  font-family: var(--en);
+  font-size: var(--t-micro);
+  letter-spacing: 0.08em;
+  color: var(--ink-4);
+}
+
+.w-scene {
+  font-family: var(--sans);
+  font-size: var(--t-micro);
+  letter-spacing: 0.12em;
+  color: var(--ink-4);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 词不从"剩余空间的正中"起笔，而是从固定位置起笔：
+   底下的例句有长有短，居中会让词跟着上下漂（同排九张就对不齐了）。
+   align-self:start + 固定 padding，九张的词顶就在一条线上。 */
+.w-mid { align-self: start; padding-top: 24px; min-width: 0; }
+
+.w-foot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+
+.face-back {
+  transform: rotateY(180deg);
+  /* 语料卡可能只有"真正意思 + 例句"两栏，居中比顶对齐更不空 */
+  justify-content: center;
+  gap: var(--s2);
+  background: var(--paper-2);
+}
+
+.w-word {
+  font-family: var(--serif);
+  font-size: 32px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 0.04em;
+}
+
+/* 语料里的核心词比手写的长（「不想喝甜的」「你俩关系真好啊」），
+   四五个字放在同一档，六个字起才收，免得同屏字号跳来跳去 */
+.w-word.is-long { font-size: 26px; letter-spacing: 0.02em; }
+.w-word.is-longer { font-size: 22px; letter-spacing: 0.01em; }
+
+.w-pinyin {
+  font-family: var(--en);
+  font-size: var(--t-small);
+  font-style: italic;
+  color: var(--muted);
+  margin-top: 2px;
+  /* 固定 24px 高：有拼音和没拼音的卡，中间那一块高度必须一样，
+     否则带拼音的词会被顶上去几像素，九张卡的词就不在同一行上了 */
+  height: 24px;
+  line-height: 24px;
+  overflow: hidden;
+}
+
+.w-trap {
+  font-family: var(--serif);
+  font-size: var(--t-small);
+  line-height: 1.55;
+  color: var(--ink);
+  border-top: 1px solid var(--line-2);
+  padding-top: var(--s3);
+  /* 固定三行高：例句有长有短，高度一定，那道分隔线在同一排里才是齐的 */
+  height: 64px;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.w-trap span {
+  display: block;
+  font-family: var(--en);
+
+  font-size: var(--t-meta);
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+/* 提示回到文档流里。旧版是 absolute 贴底——正因为贴底，
+   内容永远撑不满卡片，中间那块空白才那么显眼 */
+.w-hint {
+  font-size: var(--t-micro);
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+
+.b-item { font-size: var(--t-dense); line-height: 1.6; color: var(--ink-2); }
+
+/* 语料生成的卡片讲解比手写卡长得多，这里按行截断，
+   保证九张卡翻面后高度一致、不会把底部的例句顶出卡片。
+   卡高从 340 收到 300 后，这里也各收一行 */
+.b-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.b-item.real .b-text { -webkit-line-clamp: 5; }
+
+.b-label {
+  display: block;
+  font-size: var(--t-micro);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+
+.b-item.real { color: var(--ink); }
+
+.b-ex { font-family: var(--serif); font-size: var(--t-small); color: var(--ink); }
+.b-ex span { display: block; font-family: var(--en); color: var(--muted); font-size: var(--t-meta); }
+
+/* ============ 03 角色扮演 ============ */
+.rp {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  padding: var(--s6);
+  box-shadow: var(--shadow);
+}
+
+.rp-label {
+  font-family: var(--sans);
+  font-size: var(--t-micro);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--brown);
+  font-weight: 600;
+  margin-bottom: var(--s4);
+}
+
+.rp-line {
+  font-family: var(--serif);
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: 0.01em;
+}
+
+.rp-line-en {
+  font-family: var(--en);
+
+  font-size: var(--t-small);
+  color: var(--muted);
+  margin-top: var(--s1);
+}
+
+.rp-sub {
+  font-size: var(--t-micro);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: var(--s6) 0 var(--s3);
+  padding-top: var(--s4);
+  border-top: 1px solid var(--line-2);
+}
+
+.options { display: flex; flex-direction: column; gap: var(--s2); }
+
+.option {
+  appearance: none;
+  text-align: left;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  padding: var(--s3) var(--s4);
+  cursor: pointer;
+  font-family: inherit;
+  transition: border-color 0.16s, background 0.16s;
+}
+
+.option:hover { border-color: var(--ink); background: var(--card); }
+
+.option .oz {
+  font-family: var(--serif);
+  font-size: var(--t-lead);
+  color: var(--ink);
+  display: block;
+  line-height: 1.5;
+}
+
+.option .oe {
+  font-family: var(--en);
+
+  font-size: var(--t-small);
+  color: var(--muted);
+  display: block;
+  margin-top: 2px;
+}
+
+.option.is-locked { cursor: default; }
+.option.is-dim { opacity: 0.42; }
+.option.is-ok { border-color: var(--ok); background: var(--ok-soft); }
+.option.is-no { border-color: var(--red); background: var(--red-soft); }
+
+.feedback {
+  margin-top: var(--s6);
+  padding: var(--s4);
+  background: var(--paper-2);
+  border-radius: var(--r);
+  font-size: var(--t-small);
+  line-height: 1.75;
+  color: var(--ink-2);
+}
+
+.feedback b {
+  display: block;
+  font-size: var(--t-small);
+  letter-spacing: 0.02em;
+  color: var(--ink);
+  margin-bottom: var(--s1);
+}
+
+.rp-actions { margin-top: var(--s4); display: flex; gap: var(--s3); }
+
+.btn-ghost {
+  appearance: none;
+  background: none;
+  border: 1px solid var(--ink);
+  border-radius: var(--r);
+  padding: 8px var(--s6);
+  font-family: var(--sans);
+  font-size: var(--t-small);
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+  transition: background 0.16s, color 0.16s;
+}
+
+.btn-ghost:hover { background: var(--ink); color: var(--paper); }
+
+/* ============ 页脚 ============ */
+.footer {
+  border-top: 1px solid var(--line);
+  margin-top: var(--s12);
+  padding: var(--s6) 0 var(--s8);
+}
+
+.footer-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s4);
+  flex-wrap: wrap;
+  font-size: var(--t-meta);
+  color: var(--muted);
+}
+
+.footer-brand { display: flex; align-items: center; gap: var(--s3); }
+
+.dot {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--line);
+  display: block;
+}
+
+.langs { display: flex; gap: var(--s6); flex-wrap: wrap; }
+
+.lang { display: flex; align-items: center; gap: var(--s2); }
+
+.lang > span {
+  font-size: var(--t-micro);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.lang select {
+  appearance: none;
+  /* 全站唯一一处圆角，和 --r: 0 打架，改回直角 */
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--card);
+  color: var(--ink-2);
+  font-family: var(--sans);
+  font-size: var(--t-meta);
+  padding: 4px var(--s2);
+  cursor: pointer;
+}
+
+.lang select:focus { outline: none; border-color: var(--ink); }
+
+/* ============ 移动端：双栏回落成上下 ============ */
+@media (max-width: 760px) {
+  .wrap { padding: 0 20px; }
+  .hero { padding: var(--s8) 0 var(--s6); }
+
+  /* 首屏双栏回落成上下，竖线变横线 */
+  .duo { grid-template-columns: 1fr; margin-top: var(--s6); }
+  .duo-col { padding: var(--s4) 0; }
+  .duo-col-r {
+    border-left: none;
+    border-top: 1px solid var(--line);
+    padding: var(--s4) 0;
+  }
+  .duo-q { font-size: 26px; }
+  .duo-q-en { font-size: 22px; }
+
+  /* 平板一行放得下：页签在左，语言在右，只是把间距收小 */
+  .tabs-inner { gap: var(--s4); }
+  .tabs-list {
+    gap: var(--s4);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .tabs-list::-webkit-scrollbar { display: none; }
+  .tab { white-space: nowrap; }
+  .view { padding: var(--s8) 0 var(--s6); }
+  .section-head h2 { font-size: 22px; }
+
+  .input-row { flex-direction: column; }
+  .btn { width: 100%; padding: 14px; }
+
+  .res-head { padding: var(--s3) 20px; }
+  .res-zh { font-size: 24px; }
+  .res-zh.is-long { font-size: 19px; }
+  .res-ctx { padding: var(--s3) 20px; }
+  .ctx-line { font-size: var(--t-body); padding-left: var(--s3); }
+  .ctx-src { display: none; }
+  .res-more { padding: var(--s3) 20px; gap: var(--s2); }
+
+  /* 场景提问卡：手机上内边距收一点，输入框和按钮改上下排 */
+  .ask { padding: 20px; }
+  .ask-opt { padding: var(--s3) var(--s4); }
+  .ask-custom { flex-direction: column; }
+
+  /* 关键：竖线变横线；单栏时左栏不再吸附，否则会挡住下面的讲解 */
+  .res-body { grid-template-columns: 1fr; }
+  .res-left {
+    border-right: none;
+    border-bottom: 1px solid var(--line);
+    padding: 20px;
+    position: static;
+  }
+  .res-right { padding: 20px; }
+
+  .rp { padding: 20px; }
+  .rp-line { font-size: 21px; }
+
+  .footer-inner { flex-direction: column; align-items: flex-start; }
+}
+
+/* 平板：三列会挤到 ~180 一张，文字换行翻倍，改两列并适当加高 */
+@media (max-width: 860px) and (min-width: 561px) {
+  .card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .word-card { height: 320px; }
+}
+
+/* 手机 */
+@media (max-width: 560px) {
+  /* 首屏从 717px 收到 120px 上下：品牌 + 一句主张就够，
+     示例块属于"解码"页，切到词卡/角色扮演时收起（body[data-view] 由 app.js 写入） */
+  .hero { padding: var(--s6) 0 var(--s4); }
+  .hero-brand { font-size: 26px; gap: 2px var(--s3); margin-bottom: var(--s1); }
+  .hb-cn { font-size: 12px; letter-spacing: 0.2em; }
+  .hero-sub { font-size: 14px; line-height: 1.45; max-width: none; }
+  .hero-meta { display: none; }
+
+  body[data-view="cards"] .duo,
+  body[data-view="roleplay"] .duo { display: none; }
+
+  /* 手机放不下一行：页签占一行（可横滑），语言控件挪到第二行。
+     不挤在同一行，是因为那会把页签压到必须横滑才看得到第三个——
+     "去哪里"比"用哪种语言看"更常用，不能藏。
+     第二行加一个「界面语言」小标：单摆三个语言名，会像随便浮着的胶囊；
+     有标签才读得出这是同一条工具栏的第二行。 */
+  .tabs-inner { flex-wrap: wrap; gap: 0; }
+  .tabs-list { flex: 1 1 100%; }
+  .tab { padding: 14px 0; }
+  .seg-wrap { margin: 0 0 var(--s2); }
+
+  /* 页签栏在手机上多了第二行（语言控件），吸顶高度 55 → 86。
+     结果卡的 scroll-margin-top 和左栏 sticky 的 top 都读这个变量，
+     不同步的话结果卡顶部会被吸顶栏吃掉 31px。
+     86 = 页签行 50（14 上 + 14 下 + 21 行高 + 1 边框）+ 控件 27 + 下边距 8。 */
+  :root { --tabs-h: 86px; }
+  .seg-label {
+    display: block;
+    font-family: var(--sans);
+    font-size: 10px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  /* 手机上一列，内容比三列时少换行，高度可以压下来 */
+  .word-card { height: 280px; }
+  /* 让卡片吃满内容区，和标题对齐成同一条边，否则右边差 5px 会显歪 */
+  .card-grid { grid-template-columns: minmax(0, 100%); }
+
+  /* 8 个示例在 390px 上要排三行，最后一行只剩一个孤零零的词。
+     用 CSS 只留前 6 个（两行），比在 JS 里按屏宽定数量安全：
+     旋转屏幕、缩放窗口都会自动回正 */
+  .is-empty .chips .chip:nth-child(n + 7) { display: none; }
+}
+
+@media (max-width: 460px) {
+  .tabs-list { gap: var(--s3); }
+  .seg-btn { padding: 5px var(--s2); }
+  /* 编号是板块识别的一部分，窄屏也不该直接删掉 */
+  .tab-num { font-size: 10px; }
+}
+
+/* 系统开了"减少动态效果"：去掉位移、旋转、流动，
+   但**不能连反馈一起去掉**——卡片直接跳到背面，用起来就像点了个没反应的按钮。
+   所以这里换的不是"有无动画"，而是"动画的种类"：
+   翻面 → 140ms 交叉淡入；换批 → 只淡入不位移，节奏照旧。
+   注意：这一段的优先级高于上面，写在这里的 animation 简写会重置 delay，
+   所以降级版必须重新声明 animation-delay。 */
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .view.is-active { animation: none; }
+  .sk span { animation: none; }
+
+  /* 品牌区的"收起"也是一次较大的位移，直接切过去 */
+  .hero,
+  .hero-brand,
+  .hero-sub,
+  .duo,
+  .hero-meta { transition: none; }
+
+  /* 平面化之后两个面才会同时参与渲染，交叉淡入才成立 */
+  .word-inner {
+    transition: none;
+    transform-style: flat;
+    transform: none !important;
+  }
+  .word-card.is-flipped .word-inner { transform: none !important; }
+
+  .face-front,
+  .face-back { transition: opacity 0.14s linear; }
+
+  /* 背面默认就是转了 180° 的，平面化后必须转回来，否则是镜像字 */
+  .face-back {
+    transform: none;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .word-card.is-flipped .face-back { opacity: 1; pointer-events: auto; }
+  .word-card.is-flipped .face-front { opacity: 0; }
+
+  /* 悬停抬升、刷新图标转圈也是位移，一并停掉（颜色变化保留） */
+  .word-card:hover .word-inner { translate: none; }
+  .card-refresh:active .cr-icon { transform: none; }
+
+  .card-grid.is-swapped .word-card {
+    animation: cardFade 0.26s ease both;
+    animation-delay: calc(var(--i, 0) * 30ms);
+  }
+}
+
+
+/* =========================================================
+   Web 字体挂载点（可选）
+   ---------------------------------------------------------
+   字体栈首选 "Noto Serif SC"，但项目目前不带字体文件，
+   读者机器上没装时会静默回落到宋体等系统衬线。
+   要锁定显示效果：把 Noto Serif SC 的 woff2 放进 assets/fonts/
+   （下载地址见 https://fonts.google.com/noto/specimen/Noto+Serif+SC ），
+   再取消下面的注释即可，无需改任何其他文件。
+   ========================================================= */
+/*
+@font-face {
+  font-family: "Noto Serif SC";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../assets/fonts/NotoSerifSC-Regular.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Noto Serif SC";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("../assets/fonts/NotoSerifSC-SemiBold.woff2") format("woff2");
+}
+*/

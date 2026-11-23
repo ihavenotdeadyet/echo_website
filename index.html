@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Echo · Decoding Chinese subtext</title>
+  <meta name="description" content="Chinese lines translated word-for-word are still misunderstood. Echo shows the surface reading and the real one, side by side." />
+  <link rel="stylesheet" href="css/main.css" />
+  <!-- favicon 挂载点：图标文件放进 assets/logo/favicon.ico 即自动生效（未放时仅 404 一条，不影响运行） -->
+  <link rel="icon" href="assets/logo/favicon.ico" />
+  <!-- 分享图挂载点：图片放进 assets/images/ 后取消注释
+  <meta property="og:title" content="Echo · Decoding Chinese subtext" />
+  <meta property="og:image" content="assets/images/og-cover.png" />
+  -->
+</head>
+<body>
+
+  <header class="hero">
+    <div class="wrap">
+      <!-- 主次：品牌名做标题，「语法全对、交际全错」这句主张降为副标题 -->
+      <!-- LOGO 挂载点：徽标图放进 assets/logo/ 后，在下面 h1 内 ECHO 一词前加：
+           <img src="assets/logo/logo.svg" alt="Echo 徽标" style="height:0.9em; vertical-align:baseline;" /> -->
+      <h1 class="hero-brand">
+        <span class="hb-en">ECHO</span>
+        <span class="hb-cn">弦外之音</span>
+      </h1>
+      <p class="hero-sub" data-i18n-html="hero.title">
+        Grammar perfect.<br />Communication off.
+      </p>
+
+      <!-- 首屏即演示：左中文原句，右讲解，中间一条竖线（C1 的核心版式） -->
+      <div class="duo" id="heroDuo" aria-label="Sample decode">
+        <div class="duo-col">
+          <div class="duo-h">中文</div>
+          <div class="duo-q" id="heroZh">「行吧」</div>
+          <div class="duo-item">
+            <span class="duo-k" data-i18n="hero.literal">LITERAL</span>
+            <span class="duo-v" id="heroSurface">好的，我同意。</span>
+          </div>
+          <div class="duo-item">
+            <span class="duo-k" data-i18n="hero.subtext">SUBTEXT</span>
+            <span class="duo-v" id="heroIntent">不太情愿，但不想再争了。</span>
+          </div>
+        </div>
+        <div class="duo-col duo-col-r">
+          <div class="duo-h" id="heroLangLabel">ENGLISH</div>
+          <div class="duo-q duo-q-en" id="heroPinyin">“xíng ba”</div>
+          <div class="duo-item">
+            <span class="duo-k" data-i18n="hero.literal">LITERAL</span>
+            <span class="duo-v" id="heroSurfaceEn">Okay, I agree.</span>
+          </div>
+          <div class="duo-item">
+            <span class="duo-k" data-i18n="hero.subtext">SUBTEXT</span>
+            <span class="duo-v" id="heroIntentEn">A reluctant yes — usually with a sigh.</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="hero-meta">
+        <span data-i18n="hero.meta1">3 sections</span>
+        <i></i>
+        <span data-i18n="hero.meta2">For learners of Chinese</span>
+        <i></i>
+        <span data-i18n="hero.meta3">Demo v0.2</span>
+      </div>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <div class="wrap tabs-inner">
+      <div class="tabs-list" role="tablist" aria-label="Sections">
+        <button class="tab is-active" role="tab" aria-selected="true" aria-controls="view-decode" data-view="decode">
+          <span class="tab-num">01</span> <span data-i18n="tab.decode">Decode a line</span>
+        </button>
+        <button class="tab" role="tab" aria-selected="false" aria-controls="view-cards" data-view="cards">
+          <span class="tab-num">02</span> <span data-i18n="tab.cards">Today's word</span>
+        </button>
+        <button class="tab" role="tab" aria-selected="false" aria-controls="view-roleplay" data-view="roleplay">
+          <span class="tab-num">03</span> <span data-i18n="tab.roleplay">Role-play</span>
+        </button>
+      </div>
+
+      <!-- 界面语言：分段控件，点了立刻切。
+           原先是页脚最底部的一个下拉，等于藏起来——学习者读不懂界面时最需要它。
+           标签只在手机上出现：那里控件被挤到第二行，需要一个词说明它是干什么的 -->
+      <div class="seg-wrap">
+        <span class="seg-label" data-i18n="footer.ui">Interface</span>
+        <div class="seg" id="uiLangSeg" role="group" aria-label="Interface language"></div>
+      </div>
+    </div>
+  </nav>
+
+  <main class="wrap">
+
+    <!-- ===== 01 Decode ===== -->
+    <section id="view-decode" class="view is-active">
+      <div class="section-head">
+        <div class="sh-kicker">
+          <span class="sh-no">01</span>
+          <span class="sh-rule" aria-hidden="true"></span>
+          <span data-i18n="tab.decode">Decode a line</span>
+        </div>
+        <h2 data-i18n="decode.title">See both layers at once</h2>
+        <p data-i18n="decode.sub">
+          Every line has a surface reading and a real one.
+        </p>
+      </div>
+
+      <div class="input-row">
+        <input
+          id="decodeInput"
+          type="text"
+          autocomplete="off"
+          data-i18n-ph="decode.placeholder"
+          placeholder="e.g. 行吧 / 改天请你吃饭 / 再说吧"
+          aria-label="Chinese line"
+        />
+        <button id="decodeBtn" class="btn" type="button" data-i18n="decode.button">Decode</button>
+      </div>
+
+      <!-- 空状态兼作"第一次点击"的入口：示例直接放在结果将会出现的位置。
+           原先是"上方常驻一行示例 + 下方一个 110px 虚线空框"，两处说同一件事，
+           视线却停在一个点不动的地方。出结果后整块被结果卡替换，
+           示例由结果卡底部的「换个例子」召回来 -->
+      <div id="decodeResult" class="result is-empty" aria-live="polite">
+        <p class="empty-lead" data-i18n="decode.empty">
+          Type a line that confused you, or start with one below.
+        </p>
+        <div class="chips" id="decodeChips" aria-label="Examples"></div>
+      </div>
+    </section>
+
+    <!-- ===== 02 Word cards ===== -->
+    <section id="view-cards" class="view">
+      <div class="section-head">
+        <div class="sh-kicker">
+          <span class="sh-no">02</span>
+          <span class="sh-rule" aria-hidden="true"></span>
+          <span data-i18n="tab.cards">Today's word</span>
+        </div>
+        <h2 data-i18n="cards.title">Today's cards</h2>
+        <p data-i18n="cards.sub">
+          Nine at a time. Every one of these words is used differently by native
+          speakers — tap a card to see how.
+        </p>
+      </div>
+      <div class="card-stage">
+        <div class="card-grid" id="cardGrid"></div>
+        <div class="card-bar">
+          <button class="card-refresh" id="cardRefresh" type="button">
+            <span class="cr-icon" aria-hidden="true">↻</span>
+            <span data-i18n="cards.refresh">Another nine</span>
+          </button>
+          <span class="card-count" id="cardCount"></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== 03 Role-play ===== -->
+    <section id="view-roleplay" class="view">
+      <div class="section-head">
+        <div class="sh-kicker">
+          <span class="sh-no">03</span>
+          <span class="sh-rule" aria-hidden="true"></span>
+          <span data-i18n="tab.roleplay">Role-play</span>
+        </div>
+        <h2 data-i18n="rp.title">Now you answer</h2>
+        <p data-i18n="rp.sub">
+          Understanding a line and knowing how to reply are two different skills.
+        </p>
+      </div>
+      <div id="roleplayBox"></div>
+    </section>
+
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <div class="footer-brand">
+        <span>Echo · 弦外之音</span>
+        <span class="dot"></span>
+        <span data-i18n="footer.note">Chuyan Project · prototype</span>
+      </div>
+      <div class="langs">
+        <label class="lang">
+          <span data-i18n="footer.teach">Explanations</span>
+          <select id="teachLang" aria-label="Teaching language"></select>
+        </label>
+      </div>
+    </div>
+  </footer>
+
+
+  <!-- 脚本按原顺序加载：i18n（文案）→ data（语料）→ app（逻辑）。
+       三者共用全局作用域，顺序不能换；刻意不用 ES Module / fetch，
+       保证双击以 file:// 打开也能完整工作 -->
+  <script src="js/i18n.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
