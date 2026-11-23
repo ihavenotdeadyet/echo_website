@@ -46,11 +46,23 @@ echo/
 | `og-cover.png` 1200×630 | `assets/images/` | 取消 index.html 里 og 注释 |
 | `NotoSerifSC-Regular.woff2` / `-SemiBold.woff2` | `assets/fonts/` | 取消 main.css 末尾 @font-face 注释 |
 
-## 本地开发（可选）
+## 本地开发与演示
 
-双击打开够用时不需要这一步。要起本地服务（例如以后想接接口）：
+双击打开够用时不需要这一步。但**要判断"放到真网站上会不会变形"，必须用 HTTP 打开**——
+`file://` 与 `http://` 在路径、缓存、字体加载上并不等价。
+
+项目自带一个零依赖的开发服务器 `serve.py`（只用到 Python 标准库）：
 
 ```bash
 cd echo
-python -m http.server 8080   # 然后访问 http://localhost:8080
+python serve.py              # 本机预览  http://127.0.0.1:8080/
+python serve.py 8081         # 换端口
+python serve.py 8080 --lan   # 局域网可访问，启动后打印内网地址
 ```
+
+`--lan` 会用 `0.0.0.0` 监听，同一个校园网 / 同一个 Wi-Fi 的手机、同学的电脑
+可以直接打开 `http://你的内网IP:8080/`。首次运行 Windows 会弹防火墙提示，勾「专用网络」放行。
+
+服务器不发缓存头（`Cache-Control: no-store`），改了 css/js 刷新即见，
+不会出现"明明改了代码、页面还是旧的"。
+
