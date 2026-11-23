@@ -1006,22 +1006,6 @@ body {
   to   { opacity: 1; transform: none; }
 }
 
-/* 减少动效时的发牌：保留"从中间散开"的方向感，但位移收到 30%、
-   去掉旋转和缩放。原来这里只有透明度——九张卡同时淡一下，
-   看上去和"页面重绘"完全一样，用户根本不知道换了批。
-   位移虽小（约 20px），但配合错峰，仍然读得出"一张张出来"。 */
-@keyframes cardDealSoft {
-  from {
-    opacity: 0;
-    transform: translate(
-      calc(var(--dx, 0px) * 0.3),
-      calc(var(--dy, 0px) * 0.3)
-    );
-  }
-  60%  { opacity: 1; }
-  to   { opacity: 1; transform: none; }
-}
-
 .card-grid.is-dealt .word-card {
   animation: cardDeal 0.36s cubic-bezier(0.16, 0.84, 0.28, 1) both;
   animation-delay: calc(var(--i, 0) * 30ms);
@@ -1725,48 +1709,6 @@ body {
   .seg-btn { padding: 5px var(--s2); }
   /* 编号是板块识别的一部分，窄屏也不该直接删掉 */
   .tab-num { font-size: 10px; }
-}
-
-/* 系统开了"减少动态效果"：去掉位移、旋转、流动，
-   但**不能连反馈一起去掉**——卡片直接跳到背面，用起来就像点了个没反应的按钮。
-   所以这里换的不是"有无动画"，而是"动画的种类"：
-   翻面 → 140ms 交叉淡入；换批 → 只淡入不位移，节奏照旧。
-   注意：这一段的优先级高于上面，写在这里的 animation 简写会重置 delay，
-   所以降级版必须重新声明 animation-delay。 */
-@media (prefers-reduced-motion: reduce) {
-  html { scroll-behavior: auto; }
-  .view.is-active { animation: none; }
-  .sk span { animation: none; }
-
-  /* 品牌区的"收起"也是一次较大的位移，直接切过去 */
-  .hero,
-  .hero-brand,
-  .hero-sub,
-  .duo,
-  .hero-meta { transition: none; }
-
-  /* 翻面：保留真正的 3D 翻转，只把慢转压到 0.22s 线性收尾。
-     翻面是"内容换面"的语义，换成交叉淡入之后，用户根本不知道
-     翻没翻——这正是上一版"和没改一样"的来源之一。
-     0.22s、单次、由点击触发，不属于需要规避的持续运动。 */
-  .word-inner { transition: transform 0.22s ease-out; }
-
-  /* 悬停抬升、刷新图标转圈是纯装饰位移，停掉（颜色变化保留） */
-  .word-card:hover .word-inner { translate: none; }
-  .card-refresh:active .cr-icon { transform: none; }
-
-  /* 倾斜不关掉，只把过渡去掉：变成"指针在哪就停在哪"的瞬时姿态。
-     幅度已在 JS 里收到 6°（tiltAmp），这里再一刀切关掉就什么都看不见了 */
-  .w-tilt { transition: none; }
-
-  /* 光泽是指针位置的高光，不是运动，保留但减弱 */
-  .word-card:hover .w-glare { opacity: 0.2; }
-
-  /* 发牌：位移缩到 30%，仍然读得出"换了一批" */
-  .card-grid.is-dealt .word-card {
-    animation: cardDealSoft 0.26s ease-out both;
-    animation-delay: calc(var(--i, 0) * 22ms);
-  }
 }
 
 

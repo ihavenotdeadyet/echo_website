@@ -772,19 +772,10 @@ cardGrid.addEventListener("click", (e) => {
    一个容易踩的坑：量矩形要量 .word-card，倾斜却发生在里面的 .w-tilt。
    若去量被 transform 过的元素，鼠标一动 rect 就跟着变，卡会自己追自己、
    越动越抖——分层之后 .word-card 的 rect 永远是稳的。 */
-const TILT_REDUCE = window.matchMedia("(prefers-reduced-motion: reduce)");
 const TILT_MAX = 10;
 
-/* reduce 下只把幅度收到 60%，不关掉。
-   倾斜不是自动播放的动画，它是指针位置的直接映射（和滚动条同类）：
-   关掉之后卡片对鼠标完全没反应，用户只会觉得"这个功能根本不存在"。
-   配合 CSS 里 reduce 分支去掉过渡，得到的是"瞬时姿态"而不是"运动"，
-   既不会引起前庭不适，也保住了"卡片跟着手"这个最基本的反馈。
-   60% 是实测下来的下限：再低（试过 45% = 4.5°）在 300px 的卡上
-   顶边只差几个像素，贴近看才分辨得出，等于没做。 */
-function tiltAmp() {
-  return TILT_REDUCE.matches ? TILT_MAX * 0.6 : TILT_MAX;
-}
+/* 这里原本按 prefers-reduced-motion 把幅度收到 60%，已按决定撤掉：
+   全站统一一套观感，不因设备设置而不同。取舍记录见改版记录第九节。 */
 
 function tiltReset(card) {
   if (!card) return;
@@ -823,7 +814,7 @@ cardGrid.addEventListener("pointermove", (e) => {
 
     const px = (tiltPoint.x - r.left) / r.width;   /* 0–1 */
     const py = (tiltPoint.y - r.top) / r.height;
-    const amp = tiltAmp();
+    const amp = TILT_MAX;
 
     /* 指针在左半，左边压下去（rotateY 取负），卡片就是朝指针倾的 */
     tiltCard.style.setProperty("--ry", ((px - 0.5) * 2 * amp).toFixed(2) + "deg");
