@@ -1,201 +1,397 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Echo · Decoding Chinese subtext</title>
-  <meta name="description" content="Chinese lines translated word-for-word are still misunderstood. Echo shows the surface reading and the real one, side by side." />
-  <link rel="stylesheet" href="css/main.css" />
-  <!-- favicon 挂载点：图标文件放进 assets/logo/favicon.ico 即自动生效（未放时仅 404 一条，不影响运行） -->
-  <link rel="icon" href="assets/logo/favicon.ico" />
-  <!-- 分享图挂载点：图片放进 assets/images/ 后取消注释
-  <meta property="og:title" content="Echo · Decoding Chinese subtext" />
-  <meta property="og:image" content="assets/images/og-cover.png" />
-  -->
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Echo — what a Chinese line really meant</title>
+<meta name="description" content="Paste a Chinese line or a whole exchange. Echo shows the surface reading, what was actually meant, and how to reply." />
+<link rel="stylesheet" href="css/main.css" />
 </head>
-<body>
+<body data-view="decode">
 
-  <header class="hero">
-    <div class="wrap">
-      <!-- 主次：品牌名做标题，「语法全对、交际全错」这句主张降为副标题 -->
-      <!-- LOGO 挂载点：徽标图放进 assets/logo/ 后，在下面 h1 内 ECHO 一词前加：
-           <img src="assets/logo/logo.svg" alt="Echo 徽标" style="height:0.9em; vertical-align:baseline;" /> -->
-      <h1 class="hero-brand">
-        <span class="hb-en">ECHO</span>
-        <span class="hb-cn">弦外之音</span>
-      </h1>
-      <p class="hero-sub" data-i18n-html="hero.title">
-        Grammar perfect.<br />Communication off.
-      </p>
+<!-- ============ 顶栏 ============ -->
+<header class="topbar">
+  <div class="topbar-in">
+    <a class="brand" href="#home" aria-label="Echo home">
+      <span class="brand-mark" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 21c0-6 0-9 0-12" />
+          <path d="M12 12c0-3.6 2.4-6.4 6-7-.3 3.9-2.6 6.6-6 7z" />
+          <path d="M12 16c-2.9-.4-5-2.4-5.6-5.4 2.9.4 5 2.6 5.6 5.4z" />
+        </svg>
+      </span>
+      <span class="brand-name">Echo</span>
+    </a>
 
-      <!-- 首屏即演示：左中文原句，右讲解，中间一条竖线（C1 的核心版式） -->
-      <div class="duo" id="heroDuo" aria-label="Sample decode">
-        <div class="duo-col">
-          <div class="duo-h">中文</div>
-          <div class="duo-q" id="heroZh">「行吧」</div>
-          <div class="duo-item">
-            <span class="duo-k" data-i18n="hero.literal">LITERAL</span>
-            <span class="duo-v" id="heroSurface">好的，我同意。</span>
-          </div>
-          <div class="duo-item">
-            <span class="duo-k" data-i18n="hero.subtext">SUBTEXT</span>
-            <span class="duo-v" id="heroIntent">不太情愿，但不想再争了。</span>
-          </div>
-        </div>
-        <div class="duo-col duo-col-r">
-          <div class="duo-h" id="heroLangLabel">ENGLISH</div>
-          <div class="duo-q duo-q-en" id="heroPinyin">“xíng ba”</div>
-          <div class="duo-item">
-            <span class="duo-k" data-i18n="hero.literal">LITERAL</span>
-            <span class="duo-v" id="heroSurfaceEn">Okay, I agree.</span>
-          </div>
-          <div class="duo-item">
-            <span class="duo-k" data-i18n="hero.subtext">SUBTEXT</span>
-            <span class="duo-v" id="heroIntentEn">A reluctant yes — usually with a sigh.</span>
-          </div>
-        </div>
+    <!-- 会话态：返回解码页 + 当前会话标题 / 元信息（替代品牌与页签） -->
+    <a class="chat-back" id="chatBack" href="#home">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M19 12H5M11 6l-6 6 6 6" />
+      </svg>
+      <span data-i18n="chat.back">Decode</span>
+    </a>
+    <div class="top-chat" id="topChat">
+      <b id="topChatTitle">New conversation</b>
+      <span id="topChatMeta">A line, or a whole exchange</span>
+    </div>
+
+    <nav class="nav" data-i18n-aria="nav.aria" aria-label="Sections">
+      <a class="nav-link is-active" href="#home" data-nav="decode" data-i18n="nav.decode">Decode</a>
+      <a class="nav-link" href="#word" data-nav="word" data-i18n="nav.word">Word</a>
+      <a class="nav-link" href="#practice" data-nav="practice" data-i18n="nav.practice">Practice</a>
+      <a class="nav-link" href="#words" data-nav="words" data-i18n="nav.words">My words</a>
+    </nav>
+
+    <div class="topbar-right">
+      <!-- 会话态、窄屏（≤1080）才有：打开历史抽屉，宽屏侧栏常驻所以不显示（CSS 控制） -->
+      <button class="top-icon chat-hist-btn" id="chatHist" type="button" aria-controls="chatSide" aria-expanded="false" data-i18n-title="side.hist" data-i18n-aria="side.hist" title="History" aria-label="History">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 7h16M4 12h16M4 17h10" />
+        </svg>
+      </button>
+      <!-- 会话态才有：删除当前会话（空白会话页没有可删对象，JS 隐藏） -->
+      <button class="top-icon" id="chatDelete" type="button" hidden data-i18n-title="chat.delete" data-i18n-aria="chat.delete" title="Delete this conversation" aria-label="Delete this conversation">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12" />
+        </svg>
+      </button>
+      <!-- 会话入口：常驻在 Settings 左侧，不进会话也能打开会话界面看历史 -->
+      <a class="avatar-btn top-entry" id="chatsBtn" href="#chats" data-i18n-aria="chat.open" data-i18n-title="chat.open" aria-label="Chats" title="Chats">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7A2.5 2.5 0 0 1 17.5 16H12l-4.5 3.5V16A2.5 2.5 0 0 1 4 13.5z" />
+        </svg>
+        <span class="avatar-txt" data-i18n="chat.open">Chats</span>
+      </a>
+      <!-- 设置入口：图标 + 文字、有描边和底色，一眼能看出能点 -->
+      <button class="avatar-btn" id="avatarBtn" type="button"
+              aria-expanded="false" aria-controls="avatarPop" data-i18n-aria="set.open" aria-label="Settings">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3.2" />
+          <path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6" />
+        </svg>
+        <span class="avatar-txt" data-i18n="set.open">Settings</span>
+      </button>
+    </div>
+
+    <!-- 设置浮层：界面语言与讲解语言在这里，两项彼此独立 -->
+    <div class="popover" id="avatarPop" hidden>
+      <div class="pop-head">
+        <span class="pop-title" data-i18n="set.title">Settings</span>
+        <button class="pop-x" id="popClose" type="button" data-i18n-aria="pop.close" aria-label="Close">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <path d="M6 6l12 12M18 6L6 18" />
+          </svg>
+        </button>
       </div>
 
-      <div class="hero-meta">
-        <span data-i18n="hero.meta1">3 sections</span>
-        <i></i>
-        <span data-i18n="hero.meta2">For learners of Chinese</span>
-        <i></i>
-        <span data-i18n="hero.meta3">Demo v0.2</span>
+      <div class="pop-row">
+        <div class="pop-k" data-i18n="set.ui">Interface</div>
+        <div class="seg" id="uiSeg" role="group" data-i18n-aria="set.ui" aria-label="Interface language"></div>
+        <p class="pop-note" data-i18n="set.uiNote">Menus, buttons and notes on this page.</p>
+      </div>
+
+      <div class="pop-row">
+        <div class="pop-k" data-i18n="set.teach">Explanations</div>
+        <div class="seg" id="teachSeg" role="group" data-i18n-aria="set.teach" aria-label="Explanation language"></div>
+        <p class="pop-note" data-i18n="set.teachNote">The reading, the notes and the example lines.</p>
+      </div>
+
+      <div class="pop-actions">
+        <span class="pop-apply" data-i18n="set.applyNote">Changes take effect after you press Save.</span>
+        <button class="btn btn-primary btn-sm" id="setSave" type="button" data-i18n="set.save">Save</button>
+      </div>
+
+      <details class="pop-help">
+        <summary data-i18n="set.helpTitle">How saving and review work</summary>
+        <ol>
+          <li data-i18n="set.help1">My words only keeps words you save yourself: Save word on a decode result, Save on the back of a word card, or saving from a practice recap.</li>
+          <li data-i18n="set.help2">A saved word becomes due for review 2 days after you saved it or last reviewed it.</li>
+          <li data-i18n="set.help3">Review opens the word that has waited longest on its card and records one review.</li>
+          <li data-i18n="set.help4">Clear local data removes conversations, saved words and stats from this browser only.</li>
+        </ol>
+      </details>
+
+      <div class="pop-row pop-storage">
+        <div class="pop-k" data-i18n="set.storage">Storage</div>
+        <p class="pop-note" style="margin-top:0" data-i18n="set.storageNote">
+          Conversations and saved words stay in this browser. Nothing is uploaded.
+        </p>
+        <button class="btn btn-ghost btn-sm" id="clearBtn" type="button" style="margin-top:10px" data-i18n="set.clear">Clear local data</button>
       </div>
     </div>
-  </header>
+  </div>
+</header>
 
-  <nav class="tabs">
-    <div class="wrap tabs-inner">
-      <div class="tabs-list" role="tablist" aria-label="Sections">
-        <button class="tab is-active" role="tab" aria-selected="true" aria-controls="view-decode" data-view="decode">
-          <span class="tab-num">01</span> <span data-i18n="tab.decode">Decode a line</span>
-        </button>
-        <button class="tab" role="tab" aria-selected="false" aria-controls="view-cards" data-view="cards">
-          <span class="tab-num">02</span> <span data-i18n="tab.cards">Today's word</span>
-        </button>
-        <button class="tab" role="tab" aria-selected="false" aria-controls="view-roleplay" data-view="roleplay">
-          <span class="tab-num">03</span> <span data-i18n="tab.roleplay">Role-play</span>
-        </button>
+<main class="shell" id="main">
+
+  <!-- ============ 01 解码：首页 + 会话 ============ -->
+  <section class="view is-active" id="view-decode">
+
+    <!-- ---- 首页 ---- -->
+    <div class="home" id="homeScreen">
+      <div class="resume-bar" id="resumeBar" hidden>
+        <span class="resume-ico" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M7 4h10a1 1 0 0 1 1 1v15l-6-4-6 4V5a1 1 0 0 1 1-1z" />
+          </svg>
+        </span>
+        <span class="resume-label" data-i18n="resume.label">Continue where you left off</span>
+        <span class="resume-word" id="resumeWord">—</span>
+        <span class="resume-meta" id="resumeMeta"></span>
+        <button class="btn btn-ghost btn-sm" id="resumeBtn" type="button" data-i18n="resume.btn">Resume</button>
+        <button class="btn btn-ghost btn-sm" id="shareBtn" type="button" data-i18n="resume.share">Share</button>
       </div>
 
-      <!-- 界面语言：分段控件，点了立刻切。
-           原先是页脚最底部的一个下拉，等于藏起来——学习者读不懂界面时最需要它。
-           标签只在手机上出现：那里控件被挤到第二行，需要一个词说明它是干什么的 -->
-      <div class="seg-wrap">
-        <span class="seg-label" data-i18n="footer.ui">Interface</span>
-        <div class="seg" id="uiLangSeg" role="group" aria-label="Interface language"></div>
+      <div class="hero">
+        <h1 data-i18n="home.title">They said it. What did they mean?</h1>
+        <p data-i18n="home.sub">Paste a Chinese conversation. Echo tells you what was really meant, and how to reply.</p>
+      </div>
+
+      <form class="composer-card" id="homeForm">
+        <label class="sr-only" for="homeInput" data-i18n="home.label">Chinese line or conversation</label>
+        <textarea class="composer-input" id="homeInput" maxlength="500"
+                  data-i18n-ph="home.ph" placeholder="Paste a conversation, or just one sentence."></textarea>
+        <div class="composer-foot">
+          <span class="composer-count"><span class="dot" aria-hidden="true"></span><span id="homeCount">0</span> / 500</span>
+          <button class="btn btn-primary" type="submit" id="homeDecode" data-i18n="home.decode">Decode</button>
+        </div>
+      </form>
+
+      <div class="divider"><span><i class="diamond" aria-hidden="true"></i><span data-i18n="home.ex1">Not sure what to paste? Try an example</span></span></div>
+      <div class="ex-grid" id="exGrid"></div>
+
+      <div class="divider"><span><i class="diamond" aria-hidden="true"></i><span data-i18n="home.ex2">Or start somewhere else</span></span></div>
+      <div class="doors">
+        <a class="door" href="#word">
+          <span class="door-ico" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 6.5c2.4-1 5-1 7.5.6V19c-2.5-1.6-5.1-1.6-7.5-.6z" />
+              <path d="M21 6.5c-2.4-1-5-1-7.5.6V19c2.5-1.6 5.1-1.6 7.5-.6z" />
+            </svg>
+          </span>
+          <span class="door-body">
+            <span class="micro" data-i18n="door.word.k">Today's word</span>
+            <span class="door-t" id="doorWord">&mdash;</span>
+            <span class="door-d" id="doorWordGloss">One phrase a day, with the reading people miss.</span>
+            <span class="door-go" data-i18n="door.enter">Enter &rarr;</span>
+          </span>
+        </a>
+        <a class="door" href="#practice">
+          <span class="door-ico" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h6A1.5 1.5 0 0 1 13 5.5v9A1.5 1.5 0 0 1 11.5 16h-6A1.5 1.5 0 0 1 4 14.5z" />
+              <path d="M13 8.5A1.5 1.5 0 0 1 14.5 7h4A1.5 1.5 0 0 1 20 8.5v7A1.5 1.5 0 0 1 18.5 17h-4A1.5 1.5 0 0 1 13 15.5z" />
+              <path d="M8.5 16v2.5a1 1 0 0 1-1.4.9L5 18.4" />
+            </svg>
+          </span>
+          <span class="door-body">
+            <span class="micro" data-i18n="door.roleplay.k">Role-play</span>
+            <span class="door-t" data-i18n="door.roleplay.t">Rehearse a reply</span>
+            <span class="door-d" data-i18n="door.roleplay.d">One scene, three ways to answer, and what each one costs you.</span>
+            <span class="door-go" data-i18n="door.enter">Enter &rarr;</span>
+          </span>
+        </a>
+        <a class="door" href="#words">
+          <span class="door-ico" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3.5 7.5A2 2 0 0 1 5.5 5.5h3.2c.7 0 1.4.3 1.9.8l1 1c.5.5 1.2.8 1.9.8h5A2 2 0 0 1 20.5 10v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" />
+            </svg>
+          </span>
+          <span class="door-body">
+            <span class="micro" data-i18n="door.words.k">My words</span>
+            <span class="door-t" data-i18n="door.words.t">The phrases you kept</span>
+            <span class="door-d" data-i18n="door.words.d">Everything you saved from a decode or a practice run.</span>
+            <span class="door-go" data-i18n="door.enter">Enter &rarr;</span>
+          </span>
+        </a>
       </div>
     </div>
-  </nav>
 
-  <main class="wrap">
+    <!-- ---- 会话 ---- -->
+    <div class="chat" id="chatScreen" hidden>
+      <!-- 窄屏抽屉的遮罩：点它收起历史侧栏 -->
+      <div class="side-backdrop" id="sideBackdrop" aria-hidden="true"></div>
+      <aside class="chat-side" id="chatSide">
+        <button class="side-close" id="sideClose" type="button" data-i18n-aria="pop.close" aria-label="Close">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <path d="M6 6l12 12M18 6L6 18" />
+          </svg>
+        </button>
+        <button class="new-chat" id="newChat" type="button">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+          <span data-i18n="side.new">New chat</span>
+        </button>
 
-    <!-- ===== 01 Decode ===== -->
-    <section id="view-decode" class="view is-active">
-      <div class="section-head">
-        <div class="sh-kicker">
-          <span class="sh-no">01</span>
-          <span class="sh-rule" aria-hidden="true"></span>
-          <span data-i18n="tab.decode">Decode a line</span>
+        <div class="hist-head">
+          <span class="micro" data-i18n="side.hist">History</span>
+          <span class="micro" id="histCount">0</span>
         </div>
-        <h2 data-i18n="decode.title">See both layers at once</h2>
-        <p data-i18n="decode.sub">
-          Every line has a surface reading and a real one.
-        </p>
-      </div>
-
-      <div class="input-row">
-        <input
-          id="decodeInput"
-          type="text"
-          autocomplete="off"
-          data-i18n-ph="decode.placeholder"
-          placeholder="e.g. 行吧 / 改天请你吃饭 / 再说吧"
-          aria-label="Chinese line"
-        />
-        <button id="decodeBtn" class="btn" type="button" data-i18n="decode.button">Decode</button>
-      </div>
-
-      <!-- 空状态兼作"第一次点击"的入口：示例直接放在结果将会出现的位置。
-           原先是"上方常驻一行示例 + 下方一个 110px 虚线空框"，两处说同一件事，
-           视线却停在一个点不动的地方。出结果后整块被结果卡替换，
-           示例由结果卡底部的「换个例子」召回来 -->
-      <div id="decodeResult" class="result is-empty" aria-live="polite">
-        <p class="empty-lead" data-i18n="decode.empty">
-          Type a line that confused you, or start with one below.
-        </p>
-        <div class="chips" id="decodeChips" aria-label="Examples"></div>
-      </div>
-    </section>
-
-    <!-- ===== 02 Word cards ===== -->
-    <section id="view-cards" class="view">
-      <div class="section-head">
-        <div class="sh-kicker">
-          <span class="sh-no">02</span>
-          <span class="sh-rule" aria-hidden="true"></span>
-          <span data-i18n="tab.cards">Today's word</span>
+        <div class="hist-tabs" id="histTabs" role="group">
+          <button class="hist-tab is-on" type="button" data-hfilter="all" aria-pressed="true" data-i18n="hist.tabAll">All</button>
+          <button class="hist-tab" type="button" data-hfilter="saved" aria-pressed="false" data-i18n="hist.tabSaved">Saved</button>
         </div>
-        <h2 data-i18n="cards.title">Today's cards</h2>
-        <p data-i18n="cards.sub">
-          Nine at a time. Every one of these words is used differently by native
-          speakers — tap a card to see how.
-        </p>
-      </div>
-      <div class="card-stage">
-        <div class="card-grid" id="cardGrid"></div>
-        <div class="card-bar">
-          <button class="card-refresh" id="cardRefresh" type="button">
-            <span class="cr-icon" aria-hidden="true">↻</span>
-            <span data-i18n="cards.refresh">Another nine</span>
-          </button>
-          <span class="card-count" id="cardCount"></span>
+        <div class="hist-list" id="histList"></div>
+
+        <div class="side-foot">
+          <div class="side-links">
+            <a href="#words" data-i18n="side.words">My words</a>
+            <a href="#practice" data-i18n="side.practice">Practice</a>
+            <button type="button" id="sideSettings" data-i18n="side.settings">Settings</button>
+          </div>
+          <div class="side-note" data-i18n="side.note">Saved in this browser only.</div>
         </div>
-      </div>
-    </section>
+      </aside>
 
-    <!-- ===== 03 Role-play ===== -->
-    <section id="view-roleplay" class="view">
-      <div class="section-head">
-        <div class="sh-kicker">
-          <span class="sh-no">03</span>
-          <span class="sh-rule" aria-hidden="true"></span>
-          <span data-i18n="tab.roleplay">Role-play</span>
+      <div class="chat-main">
+        <div class="thread" id="thread" aria-live="polite"></div>
+
+        <div class="composer">
+          <!-- 引用条：从其他会话里引来的句子，发送时一起带进解码 -->
+          <div class="ref-bar" id="refBar" hidden>
+            <span class="ref-bar-k" id="refBarK"></span>
+            <div class="ref-chips" id="refChips"></div>
+          </div>
+          <form class="composer-box" id="chatForm">
+            <button class="composer-clip" id="chatClip" type="button" aria-haspopup="dialog" data-i18n-aria="clip.open" data-i18n-title="clip.open" aria-label="Reference another chat" title="Reference another chat">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M20 11.5 12 19.5a4.5 4.5 0 0 1-6.4-6.4l7-7a3 3 0 0 1 4.3 4.3l-7 7a1.5 1.5 0 0 1-2.1-2.1l6.4-6.4" />
+              </svg>
+            </button>
+            <label class="sr-only" for="chatInput" data-i18n="chat.label">Message</label>
+            <textarea id="chatInput" rows="1" data-i18n-ph="chat.ph" placeholder="Paste a line, or ask a follow-up…"></textarea>
+            <button class="btn btn-primary btn-sm" type="submit" id="chatSend" data-i18n="chat.send">Send ↑</button>
+          </form>
+          <div class="composer-hint">
+            <span data-i18n-html="chat.hint1"><kbd>Enter</kbd> send · <kbd>Shift</kbd>+<kbd>Enter</kbd> for a new line</span>
+            <span data-i18n="chat.hint2">Pasting a whole chat log works too.</span>
+          </div>
         </div>
-        <h2 data-i18n="rp.title">Now you answer</h2>
-        <p data-i18n="rp.sub">
-          Understanding a line and knowing how to reply are two different skills.
-        </p>
-      </div>
-      <div id="roleplayBox"></div>
-    </section>
-
-  </main>
-
-  <footer class="footer">
-    <div class="wrap footer-inner">
-      <div class="footer-brand">
-        <span>Echo · 弦外之音</span>
-        <span class="dot"></span>
-        <span data-i18n="footer.note">Chuyan Project · prototype</span>
-      </div>
-      <div class="langs">
-        <label class="lang">
-          <span data-i18n="footer.teach">Explanations</span>
-          <select id="teachLang" aria-label="Teaching language"></select>
-        </label>
       </div>
     </div>
-  </footer>
+  </section>
 
+  <!-- ============ 02 每日词卡（方案 A：九张翻卡） ============ -->
+  <section class="view" id="view-word">
+    <div class="word-page">
+      <div class="word-head">
+        <div>
+          <h1 class="page-title" id="wordTitle">Today's word</h1>
+          <p class="page-sub" data-i18n="word.sub">Nine at a time. Words that look plain read differently in each scene — tap a card to see what was meant.</p>
+        </div>
+        <a class="streak-link" href="#words">
+          <span id="streakText">Streak 0 days</span> <span aria-hidden="true">→</span>
+        </a>
+      </div>
 
-  <!-- 脚本按原顺序加载：i18n（文案）→ data（语料）→ app（逻辑）。
-       三者共用全局作用域，顺序不能换；刻意不用 ES Module / fetch，
-       保证双击以 file:// 打开也能完整工作 -->
-  <script src="js/i18n.js"></script>
-  <script src="js/data.js"></script>
-  <script src="js/app.js"></script>
+      <div class="card-grid" id="wordGrid"></div>
+
+      <div class="card-bar">
+        <button class="btn btn-ghost" id="wordAnother" type="button">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M20 11a8 8 0 0 0-14.3-4.7M4 5v4h4M4 13a8 8 0 0 0 14.3 4.7M20 19v-4h-4" />
+          </svg>
+          <span data-i18n="word.another">Another nine</span>
+        </button>
+        <span class="card-count" id="wordCount"></span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 03 练习 ============ -->
+  <section class="view" id="view-practice">
+    <!-- 场景目录 -->
+    <div class="practice-index" id="practiceIndex">
+      <div class="page-head">
+        <h1 class="page-title" data-i18n="prac.title">Choose a scene</h1>
+        <p class="page-sub" data-i18n="prac.sub">Each scene is one awkward exchange. Pick a reply and see how it lands before you say it for real.</p>
+      </div>
+      <div class="scene-grid" id="sceneGrid"></div>
+    </div>
+
+    <!-- 练习中 -->
+    <div class="arena-page" id="practiceArena" hidden></div>
+
+    <!-- 结算 -->
+    <div class="recap-page" id="practiceRecap" hidden></div>
+  </section>
+
+  <!-- ============ 04 我的词库 ============ -->
+  <section class="view" id="view-words">
+    <div class="words-page">
+      <div class="page-head">
+        <h1 class="page-title" data-i18n="words.title">My words</h1>
+        <p class="page-sub" data-i18n="words.sub">Everything you saved, and what it cost you to learn it.</p>
+      </div>
+
+      <div class="stat-grid" id="statGrid"></div>
+
+      <div class="words-layout">
+      <div class="words-main">
+      <div class="words-toolbar">
+        <div class="search">
+          <span class="search-ico" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+              <circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" />
+            </svg>
+          </span>
+          <label class="sr-only" for="wordSearch" data-i18n="words.searchLabel">Search saved words</label>
+          <input class="field" id="wordSearch" type="search" data-i18n-ph="words.searchPh" placeholder="Search a word or a line…" />
+        </div>
+        <div class="filter" id="wordFilter" role="group" data-i18n-aria="words.filterAria" aria-label="Filter">
+          <button class="filter-btn" type="button" data-filter="all" aria-pressed="true" data-i18n="words.all">All</button>
+          <button class="filter-btn" type="button" data-filter="due" aria-pressed="false" data-i18n="words.due">Due</button>
+          <button class="filter-btn" type="button" data-filter="chat" aria-pressed="false" data-i18n="words.fromChat">From a chat</button>
+          <button class="filter-btn" type="button" data-filter="practice" aria-pressed="false" data-i18n="words.fromPractice">From practice</button>
+        </div>
+      </div>
+      <div class="word-list" id="wordList"></div>
+      </div>
+
+      <aside>
+          <div class="due-card" id="dueCard"></div>
+          <div class="aside-card" id="logCard"></div>
+          <div class="aside-card" id="settingsCard"></div>
+        </aside>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="foot">
+  <div class="foot-in">
+    <span data-i18n="foot.note">Echo's readings are prompts for thinking, not standard answers.</span>
+    <span data-i18n="foot.brand">Chuyan Project · prototype</span>
+  </div>
+</footer>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<!-- 引用其他会话：先选会话，再选一句 -->
+<div class="clip-modal" id="clipModal" hidden>
+  <div class="clip-backdrop" id="clipBackdrop"></div>
+  <div class="clip-panel" role="dialog" aria-modal="true" aria-labelledby="clipTitle">
+    <div class="clip-head">
+      <button class="clip-back" id="clipBack" type="button" data-i18n-aria="clip.back" data-i18n-title="clip.back" aria-label="Back" title="Back" hidden>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+      </button>
+      <b class="clip-title" id="clipTitle">Reference a chat</b>
+      <button class="pop-x clip-x" id="clipClose" type="button" data-i18n-aria="pop.close" aria-label="Close">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+      </button>
+    </div>
+    <p class="clip-hint" data-i18n="clip.pickHint">A line from another chat is read as context for this one.</p>
+    <div class="clip-body" id="clipBody"></div>
+  </div>
+</div>
+
+<!-- data.js 自带 CORPUS（别再引 corpus.js：这个目录里没有，只会 404） -->
+<script src="js/data.js"></script>
+<script src="js/roleplay.js"></script>
+<script src="js/i18n.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/app.js"></script>
 </body>
 </html>
