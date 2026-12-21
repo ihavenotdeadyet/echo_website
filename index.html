@@ -43,6 +43,7 @@
     </nav>
 
     <div class="topbar-right">
+      <span class="offline-badge" id="offlineBadge" hidden data-i18n="set.offlineBadge">Offline demo</span>
       <!-- 会话态、窄屏（≤1080）才有：打开历史抽屉，宽屏侧栏常驻所以不显示（CSS 控制） -->
       <button class="top-icon chat-hist-btn" id="chatHist" type="button" aria-controls="chatSide" aria-expanded="false" data-i18n-title="side.hist" data-i18n-aria="side.hist" title="History" aria-label="History">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -62,62 +63,14 @@
         </svg>
         <span class="avatar-txt" data-i18n="chat.open">Chats</span>
       </a>
-      <!-- 设置入口：图标 + 文字、有描边和底色，一眼能看出能点 -->
-      <button class="avatar-btn" id="avatarBtn" type="button"
-              aria-expanded="false" aria-controls="avatarPop" data-i18n-aria="set.open" aria-label="Settings">
+      <!-- 设置入口：图标 + 文字、有描边和底色，一眼能看出能点；点它进设置页 -->
+      <a class="avatar-btn" id="avatarBtn" href="#settings" data-i18n-aria="set.open" aria-label="Settings">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <circle cx="12" cy="12" r="3.2" />
           <path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6" />
         </svg>
         <span class="avatar-txt" data-i18n="set.open">Settings</span>
-      </button>
-    </div>
-
-    <!-- 设置浮层：界面语言与讲解语言在这里，两项彼此独立 -->
-    <div class="popover" id="avatarPop" hidden>
-      <div class="pop-head">
-        <span class="pop-title" data-i18n="set.title">Settings</span>
-        <button class="pop-x" id="popClose" type="button" data-i18n-aria="pop.close" aria-label="Close">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
-            <path d="M6 6l12 12M18 6L6 18" />
-          </svg>
-        </button>
-      </div>
-
-      <div class="pop-row">
-        <div class="pop-k" data-i18n="set.ui">Interface</div>
-        <div class="seg" id="uiSeg" role="group" data-i18n-aria="set.ui" aria-label="Interface language"></div>
-        <p class="pop-note" data-i18n="set.uiNote">Menus, buttons and notes on this page.</p>
-      </div>
-
-      <div class="pop-row">
-        <div class="pop-k" data-i18n="set.teach">Explanations</div>
-        <div class="seg" id="teachSeg" role="group" data-i18n-aria="set.teach" aria-label="Explanation language"></div>
-        <p class="pop-note" data-i18n="set.teachNote">The reading, the notes and the example lines.</p>
-      </div>
-
-      <div class="pop-actions">
-        <span class="pop-apply" data-i18n="set.applyNote">Changes take effect after you press Save.</span>
-        <button class="btn btn-primary btn-sm" id="setSave" type="button" data-i18n="set.save">Save</button>
-      </div>
-
-      <details class="pop-help">
-        <summary data-i18n="set.helpTitle">How saving and review work</summary>
-        <ol>
-          <li data-i18n="set.help1">My words only keeps words you save yourself: Save word on a decode result, Save on the back of a word card, or saving from a practice recap.</li>
-          <li data-i18n="set.help2">A saved word becomes due for review 2 days after you saved it or last reviewed it.</li>
-          <li data-i18n="set.help3">Review opens the word that has waited longest on its card and records one review.</li>
-          <li data-i18n="set.help4">Clear local data removes conversations, saved words and stats from this browser only.</li>
-        </ol>
-      </details>
-
-      <div class="pop-row pop-storage">
-        <div class="pop-k" data-i18n="set.storage">Storage</div>
-        <p class="pop-note" style="margin-top:0" data-i18n="set.storageNote">
-          Conversations and saved words stay in this browser. Nothing is uploaded.
-        </p>
-        <button class="btn btn-ghost btn-sm" id="clearBtn" type="button" style="margin-top:10px" data-i18n="set.clear">Clear local data</button>
-      </div>
+      </a>
     </div>
   </div>
 </header>
@@ -319,7 +272,7 @@
 
   <!-- ============ 04 我的词库 ============ -->
   <section class="view" id="view-words">
-    <div class="words-page">
+    <div class="words-page" id="wordsPage">
       <div class="page-head">
         <h1 class="page-title" data-i18n="words.title">My words</h1>
         <p class="page-sub" data-i18n="words.sub">Everything you saved, and what it cost you to learn it.</p>
@@ -356,6 +309,12 @@
         </aside>
       </div>
     </div>
+
+    <!-- 复习队列（#review）：与词库同属 My words，页面内容由 JS 渲染 -->
+    <div class="review-page" id="reviewPage" hidden></div>
+
+    <!-- 设置与数据（#settings）：版式照设计稿，内容由 JS 渲染 -->
+    <div class="settings-page" id="settingsPage" hidden></div>
   </section>
 
 </main>

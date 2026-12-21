@@ -3145,3 +3145,638 @@ button.aside-link {
 
 /* 选择器列表要能在面板里滚：flex 子项默认 min-height:auto，不归零会撑破面板被裁掉 */
 .clip-body { flex: 1 1 auto; min-height: 0; }
+
+/* =========================================================
+   十八、复习队列、设置页与显示偏好（2026-12-16）
+   ========================================================= */
+
+/* ---- 顶栏离线演示徽标 ---- */
+.offline-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--r-pill);
+  background: var(--mint);
+  color: var(--green);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+.offline-badge[hidden] { display: none; }
+
+/* ---- 复习队列（#review，版式照设计稿「复习队列」） ---- */
+.review-page[hidden] { display: none; }
+.rev-wrap {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 30px 0 48px;
+}
+.rev-head { margin-bottom: 26px; }
+.rev-title-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+}
+.rev-title {
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: var(--ink);
+}
+.rev-exit {
+  font-size: 13px;
+  color: var(--ink-2);
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 1px;
+}
+.rev-exit:hover { color: var(--green); border-color: var(--green); }
+.rev-progress {
+  margin-top: 12px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--mint);
+  overflow: hidden;
+}
+.rev-progress span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--green);
+  transition: width 0.25s ease;
+}
+.rev-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  box-shadow: var(--shadow);
+  padding: 28px 30px 26px;
+}
+.rev-kicker {
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 20px;
+}
+.rev-line {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.rev-who {
+  flex: none;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+  min-width: 18px;
+}
+.rev-who::after { content: ":"; }
+.rev-say {
+  font-family: var(--serif);
+  font-size: 20px;
+  line-height: 1.6;
+  color: var(--ink);
+  word-break: break-word;
+}
+.rev-blank {
+  display: inline-block;
+  padding: 3px 14px 3px;
+  border-radius: 8px;
+  background: var(--mint);
+  color: var(--green);
+  letter-spacing: 0.02em;
+  line-height: 1.5;
+  font-size: 17px;
+  white-space: pre-wrap;
+}
+.rev-ans { color: var(--green-2); }
+.rev-hint {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line-2);
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+.rev-tr {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+.rev-show {
+  margin-top: 18px;
+  min-width: 156px;
+}
+.rev-card.is-miss { border-color: var(--line); }
+.rev-miss-note {
+  display: inline-block;
+  margin-top: 16px;
+  padding: 4px 11px;
+  border-radius: var(--r-pill);
+  background: var(--mint-2);
+  border: 1px solid var(--line);
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.rev-actions {
+  display: flex;
+  gap: 20px;
+  margin-top: 26px;
+}
+.rev-btn {
+  flex: 1 1 0;
+  height: 54px;
+  padding: 0 20px;
+  border-radius: var(--r-btn);
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  transition: background 0.16s, color 0.16s, border-color 0.16s, transform 0.1s;
+}
+.rev-btn:active { transform: translateY(1px); }
+.rev-btn-ghost {
+  background: var(--card);
+  border: 1px solid var(--line);
+  color: var(--ink);
+}
+.rev-btn-ghost:hover { border-color: var(--green); color: var(--green); }
+.rev-btn-primary {
+  background: var(--green);
+  color: var(--cream);
+}
+.rev-btn-primary:hover { background: var(--green-2); }
+.rev-foot {
+  margin-top: 18px;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+.rev-use { margin-top: 18px; }
+.rev-link {
+  font-size: 13px;
+  color: var(--green);
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 1px;
+}
+.rev-link:hover { border-color: var(--green); }
+.rev-sample {
+  margin-top: 14px;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card-2);
+}
+.rev-sample-k {
+  font-size: 10.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 12px;
+}
+.rev-sample-line {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-family: var(--serif);
+  font-size: 16px;
+  line-height: 1.65;
+  color: var(--ink);
+  margin-bottom: 6px;
+}
+.rev-sample-tr {
+  padding-left: 28px;
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 10px;
+}
+.rev-sample-layers {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-2);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rev-layer { display: flex; gap: 10px; font-size: 12.5px; line-height: 1.6; }
+.rev-layer span {
+  flex: none;
+  width: 68px;
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding-top: 2px;
+}
+.rev-layer b { font-weight: 400; color: var(--ink-2); }
+.rev-sample-reply {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-2);
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--ink);
+}
+.rev-sample-rep {
+  display: inline-block;
+  margin-right: 8px;
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.rev-sample-reply em { display: block; font-style: normal; font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+/* 复习小结 */
+.rev-done {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  box-shadow: var(--shadow);
+  padding: 34px 30px 30px;
+}
+.rev-done-title {
+  font-family: var(--serif);
+  font-size: 30px;
+  font-weight: 400;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+.rev-done-sub { margin-top: 8px; font-size: 13.5px; color: var(--muted); }
+.rev-done-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 24px;
+}
+.rev-done-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 18px 20px;
+  border-radius: 12px;
+  background: var(--mint-2);
+  border: 1px solid var(--line);
+}
+.rev-done-cell b {
+  font-family: var(--serif);
+  font-size: 34px;
+  font-weight: 400;
+  line-height: 1.1;
+  color: var(--green-2);
+}
+.rev-done-cell span { font-size: 12px; color: var(--muted); }
+
+/* ---- 设置页（#settings，版式照设计稿「设置与数据」） ---- */
+.settings-page[hidden] { display: none; }
+.settings-page-in {
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 30px 0 48px;
+}
+.settings-page-in .page-head { margin-bottom: 22px; }
+.set-group { margin-bottom: 24px; }
+.set-group-k {
+  font-size: 10.5px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+.set-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.set-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 13px 20px;
+  border-top: 1px solid var(--line-2);
+}
+.set-card > .set-row:first-child { border-top: 0; }
+.set-k {
+  font-size: 14px;
+  color: var(--ink);
+  line-height: 1.45;
+  min-width: 0;
+}
+.set-note {
+  margin-left: 6px;
+  font-size: 11.5px;
+  color: var(--muted);
+  font-weight: 400;
+}
+.set-seg {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--mint-2);
+  border: 1px solid var(--line);
+}
+.set-opt {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  transition: background 0.16s, color 0.16s;
+}
+.set-opt:hover { color: var(--green); }
+.set-opt.is-on {
+  background: var(--card);
+  color: var(--green);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(30, 42, 34, 0.08);
+}
+.set-opt:active { transform: translateY(1px); }
+.set-btn {
+  flex: none;
+  height: 36px;
+  padding: 0 22px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  font-size: 12.5px;
+  color: var(--ink);
+  transition: background 0.16s, border-color 0.16s, color 0.16s, transform 0.1s;
+}
+.set-btn:hover { border-color: var(--green); color: var(--green); background: var(--mint-2); }
+.set-btn:active { transform: translateY(1px); background: var(--mint); }
+.set-danger {
+  margin-top: 18px;
+  background: rgba(168, 58, 40, 0.05);
+  border-color: rgba(168, 58, 40, 0.2);
+}
+.switch {
+  position: relative;
+  flex: none;
+  width: 48px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--mint);
+  border: 1px solid var(--line);
+  transition: background 0.16s, border-color 0.16s;
+}
+.switch-dot {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--card);
+  box-shadow: 0 1px 2px rgba(30, 42, 34, 0.2);
+  transition: transform 0.16s ease;
+}
+.switch.is-on { background: var(--green); border-color: var(--green); }
+.switch.is-on .switch-dot { transform: translateX(20px); background: var(--cream); }
+.switch:active .switch-dot { width: 24px; }
+
+/* ---- 显示类设置生效方式 ---- */
+/* 拼音：off 不显示；hover 悬停/聚焦才显 */
+body[data-pinyin="off"] .wcard-band i,
+body[data-pinyin="off"] .res-pinyin { display: none; }
+body[data-pinyin="hover"] .wcard-band i,
+body[data-pinyin="hover"] .res-pinyin {
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+body[data-pinyin="hover"] .wcard:hover .wcard-band i,
+body[data-pinyin="hover"] .wcard:focus-visible .wcard-band i,
+body[data-pinyin="hover"] .res-head:hover .res-pinyin,
+body[data-pinyin="hover"] .res-word:hover .res-pinyin { opacity: 0.75; }
+
+/* 字母大小 S / M / L：作用在词卡主词、结果卡词头、复习句子 */
+body[data-size="s"] .wcard-band b { font-size: 26px; }
+body[data-size="s"] .wcard.is-long .wcard-band b { font-size: 22px; }
+body[data-size="s"] .wcard.is-xlong .wcard-band b { font-size: 19px; }
+body[data-size="s"] .res-word { font-size: 25px; }
+body[data-size="s"] .rev-say { font-size: 17px; }
+body[data-size="l"] .wcard-band b { font-size: 38px; }
+body[data-size="l"] .wcard.is-long .wcard-band b { font-size: 31px; }
+body[data-size="l"] .wcard.is-xlong .wcard-band b { font-size: 25px; }
+body[data-size="l"] .res-word { font-size: 36px; }
+body[data-size="l"] .rev-say { font-size: 24px; }
+
+/* 动效减弱：过渡与动画压到瞬时，翻转仍按最终状态生效 */
+body.reduce-motion *,
+body.reduce-motion *::before,
+body.reduce-motion *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}
+
+/* 例句翻译关闭：词卡例句译文、复习答案译文、样例译文都收起 */
+body.ex-trans-off .wcard-en,
+body.ex-trans-off .rev-tr,
+body.ex-trans-off .rev-sample-tr,
+body.ex-trans-off .rev-sample-reply em,
+body.ex-trans-off .rev-rec-v em { display: none; }
+
+@media (max-width: 720px) {
+  .rev-wrap { padding: 22px 0 36px; }
+  .rev-card { padding: 22px 20px 20px; }
+  .rev-say { font-size: 18px; }
+  .rev-actions { gap: 12px; margin-top: 20px; }
+  .rev-btn { height: 50px; font-size: 14px; }
+  .rev-done { padding: 26px 20px 22px; }
+  .rev-done-title { font-size: 26px; }
+  .settings-page-in { padding: 22px 0 36px; }
+  body[data-size="l"] .wcard-band b { font-size: 32px; }
+  body[data-size="l"] .wcard.is-long .wcard-band b { font-size: 26px; }
+  body[data-size="l"] .wcard.is-xlong .wcard-band b { font-size: 22px; }
+  body[data-size="s"] .wcard-band b { font-size: 24px; }
+  body[data-size="s"] .wcard.is-long .wcard-band b { font-size: 20px; }
+  body[data-size="s"] .wcard.is-xlong .wcard-band b { font-size: 17px; }
+}
+
+@media (max-width: 560px) {
+  .set-row { flex-direction: column; align-items: stretch; gap: 10px; padding: 12px 16px; }
+  .set-seg { align-self: flex-start; max-width: 100%; flex-wrap: wrap; }
+  .set-btn { align-self: flex-start; }
+  .switch { align-self: flex-start; }
+  .set-note { display: block; margin-left: 0; margin-top: 2px; }
+  .rev-done-grid { gap: 10px; }
+  .rev-layer { flex-direction: column; gap: 2px; }
+  .rev-layer span { width: auto; padding-top: 0; }
+}
+
+/* =========================================================
+   十九、复习卡：详细语境、回复打分与推荐回复（2026-12-17，r13）
+   ========================================================= */
+.rev-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: -6px 0 18px;
+}
+.rev-reply {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line-2);
+}
+.rev-reply-k {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 13px;
+  color: var(--ink);
+  line-height: 1.5;
+}
+.rev-reply-row {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+}
+.rev-reply-in {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 44px;
+  border-radius: var(--r-btn);
+  font-size: 15px;
+}
+.rev-reply-btn {
+  flex: none;
+  height: 44px;
+  padding: 0 18px;
+  border-radius: var(--r-btn);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.rev-reply-btn[disabled],
+.rev-reply-in[disabled] { opacity: 0.55; cursor: default; }
+.rev-grade {
+  margin-top: 18px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card-2);
+}
+.rev-grade-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.rev-grade-k {
+  font-size: 10.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.rev-grade-score {
+  font-family: var(--serif);
+  font-size: 24px;
+  line-height: 1;
+  color: var(--green-2);
+}
+.rev-grade-your {
+  margin-top: 10px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ink-2);
+  word-break: break-word;
+}
+.rev-grade-your span {
+  margin-right: 8px;
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.rev-grade-comment {
+  margin-top: 8px;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--ink);
+}
+.rev-rec {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-2);
+}
+.rev-card > .rev-rec { margin-top: 16px; }
+.rev-rec-k {
+  margin-bottom: 4px;
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.rev-rec-v {
+  font-family: var(--serif);
+  font-size: 16px;
+  line-height: 1.65;
+  color: var(--ink);
+  word-break: break-word;
+}
+.rev-rec-v em {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--sans);
+  font-style: normal;
+  font-size: 12px;
+  color: var(--muted);
+}
+.rev-done-grid.is-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+@media (max-width: 560px) {
+  .rev-reply-row { flex-direction: column; gap: 8px; }
+  .rev-reply-btn { width: 100%; }
+  .rev-grade { padding: 14px 14px; }
+  .rev-done-grid.is-three { gap: 8px; }
+  .rev-done-grid.is-three .rev-done-cell { padding: 14px 12px; }
+}
+
+/* =========================================================
+   二十、复习卡生成语境 + 单候选追问（2026-12-17，r14）
+   ========================================================= */
+.rev-lead {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  background: var(--card-2);
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--ink-2);
+}
+.rev-lead-k {
+  flex: none;
+  margin-top: 2px;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.rev-lead-v {
+  min-width: 0;
+  word-break: break-word;
+}
+.rev-sample-lead {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  margin: 0 0 8px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+.rev-sample-lead .rev-lead-k {
+  margin-top: 1px;
+}

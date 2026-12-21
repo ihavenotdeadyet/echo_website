@@ -192,7 +192,9 @@ const EchoEngine = (() => {
 
   /**
    * 解码入口。接真模型时只替换这个函数的实现。
-   * @param {{text:string, scene?:string, relation?:string, speaker?:string, refsText?:string}} input
+   * who 是用户在单候选词固定追问里填的「对方是谁」（人物身份，如 室友、领导），
+   * 本地候选筛选用不到（单候选没有分歧），先原样带进结果，接真模型时作为分析参考。
+   * @param {{text:string, scene?:string, relation?:string, speaker?:string, who?:string, refsText?:string}} input
    */
   function decode(input) {
     const text = String((input && input.text) || "").trim();
@@ -263,6 +265,7 @@ const EchoEngine = (() => {
         item,
         confidence: Math.round(score * 100) / 100,
         how: hit.how,
+        who: String((input && input.who) || "").trim(),
         needScene,
         scenes,
         lines: splitLines(text).length,
@@ -337,8 +340,170 @@ const EchoEngine = (() => {
     return { list, total: pool.length, start };
   }
 
+  /* ---- 复习卡：缺上下文的词生成前置语境（本地兜底；接真模型时只换这个函数） ----
+     入参：item（语料条目）
+     出参 Promise<{ ok, lead, line, generated }>
+       lead  1–2 句前情（场景、关系、刚发生什么），不解释潜台词
+       line  目标词所在的那句台词（去掉括号里的舞台说明）
+     接真模型时让模型按 item 的 zh / scene / relation / targetSpeaker 输出 JSON
+     { lead, line } 并按同样的形状 resolve 即可；上层只读 lead 与 line。 */
+  function splitStage(zh) {
+    const s = String(zh || "").trim();
+    const m = s.match(/^[（(]([^）)]+)[）)]\s*([\s\S]+)$/);
+    if (m) return { stage: m[1].trim(), line: m[2].trim() };
+    return { stage: "", line: s };
+  }
+
+  function generateContext(item) {
+    if (!item) return Promise.resolve({ ok: false, lead: "", line: "" });
+    const parsed = splitStage(item.zh);
+    const sceneZh = (item.scene && item.scene.zh) || "";
+    const relZh = (item.relation && item.relation.zh) || "";
+    const self = item.targetSpeaker === "self";
+    const place =
+      { 线上: "线上聊天", 职场: "办公室里", 校园: "校园里", 家庭: "家里", 朋友: "朋友之间", 消费: "店里", 宿舍: "宿舍里" }[sceneZh] ||
+      sceneZh;
+    let lead = "";
+    if (parsed.stage) {
+      lead = parsed.stage.replace(/[。.!！?？,，;；]+$/, "") + "。";
+    } else if (place && relZh) {
+      lead = place + "，你们是" + relZh + "。";
+    } else if (place) {
+      lead = place + "。";
+    } else {
+      lead = "日常对话里。";
+    }
+    if (!parsed.stage && self) lead += "轮到你开口。";
+    return Promise.resolve({ ok: true, lead: lead, line: parsed.line, generated: "local" });
+  }
+
+  /* ---- 复习卡：回复打分（本地模拟，接真模型时只换这个函数） ----
+     入参：{ word, userText, references:[{zh,en?}], needWord }
+     出参 Promise<{ ok, score:1–5, usedWord, how, comment:{en,zh}, recommended }>
+     comment 用「按语言分键」对象，上层用 pick() 取教学语言；
+     references 是这一题拿来比照的参考回复（推荐回复 / 原句），第一条当推荐回复展示。
+     接真模型时把内部换成 fetch，返回同样的形状即可。 */
+  function gradeReply(input) {
+    const src = input || {};
+    const word = String(src.word || "").trim();
+    const wordNorm = normalize(word);
+    const raw = String(src.userText || "").trim();
+    const norm = normalize(raw);
+    const han = raw.replace(/[^\u4e00-\u9fff]/g, "");
+    const refs = (src.references || []).filter(function (r) {
+      return r && r.zh;
+    });
+    const rec = refs[0] ? { zh: refs[0].zh, en: refs[0].en || "" } : null;
+    const needWord = src.needWord !== false;
+    const usedWord = !!wordNorm && norm.indexOf(wordNorm) >= 0;
+
+    function bigrams(s) {
+      const set = {};
+      for (let i = 0; i + 1 < s.length; i += 1) set[s.slice(i, i + 2)] = true;
+      return set;
+    }
+    const ub = bigrams(norm);
+    let inter = 0;
+    let ratio = 0;
+    refs.forEach(function (r) {
+      const rn = normalize(r.zh);
+      const rb = bigrams(rn);
+      const keys = Object.keys(rb);
+      if (!keys.length) return;
+      let n = 0;
+      keys.forEach(function (k) {
+        if (ub[k]) n += 1;
+      });
+      const rt = n / keys.length;
+      if (rt > ratio) {
+        ratio = rt;
+        inter = n;
+      }
+    });
+
+    const softers = ["请", "谢谢", "麻烦", "不好意思", "抱歉", "没关系", "辛苦", "可以", "好不好", "行吗", "好吗", "吧", "吗", "呢"];
+    let soft = false;
+    softers.forEach(function (k) {
+      if (norm.indexOf(k) >= 0) soft = true;
+    });
+
+    const noZh = !/[\u4e00-\u9fff]/.test(raw);
+    const short = han.length < 4;
+    const tooLong = han.length > 45;
+
+    let score = 1;
+    if (!noZh) {
+      if (needWord && usedWord) score += 2;
+      if (ratio >= 0.8 && inter >= 2) score += 3;
+      else if (ratio >= 0.4 && inter >= 2) score += 2;
+      else if (inter >= 2) score += 1;
+      else if (inter >= 1) score += 0.5;
+      if (soft) score += 0.5;
+      if (!short) score += 0.5;
+      if (tooLong) score -= 0.5;
+    }
+    score = Math.max(1, Math.min(5, Math.round(score)));
+
+    let comment;
+    if (noZh) {
+      comment = {
+        en: "Write your reply in Chinese — one short sentence is enough.",
+        zh: "用中文写一句回复，短短一句就够。",
+      };
+    } else if (score >= 5) {
+      comment = {
+        en: "Natural and well-judged — close to how a native speaker would put it.",
+        zh: "自然又得体，和母语者的说法很接近。",
+      };
+    } else if (score === 4) {
+      comment =
+        needWord && usedWord
+          ? {
+              en: "You used 「" + word + "」 and it lands. Compare with the recommended reply to smooth the tone.",
+              zh: "用上了「" + word + "」，意思也对，对照推荐回复把语气再磨顺一点。",
+            }
+          : {
+              en: "A good reply. Check the recommended reply for a more idiomatic way to put it.",
+              zh: "接得不错，看看推荐回复里更地道的说法。",
+            };
+    } else if (score === 3) {
+      if (needWord && usedWord) {
+        comment = {
+          en: "「" + word + "」 is in there, but on its own it sounds a little flat. See how the recommended reply carries it.",
+          zh: "用上了「" + word + "」，不过单说这一句有点干，看看推荐回复怎么把它接完整。",
+        };
+      } else if (needWord) {
+        comment = {
+          en: "It roughly fits, but it misses the word under review, 「" + word + "」, and the point of the line.",
+          zh: "意思沾边，但没用上要复习的「" + word + "」，也没太接住对方的话。",
+        };
+      } else {
+        comment = {
+          en: "It sort of fits. The recommended reply picks up their line more directly.",
+          zh: "意思沾边，推荐回复接对方那句更直接。",
+        };
+      }
+    } else {
+      comment = {
+        en: "This doesn't really answer their line. See how the recommended reply takes it.",
+        zh: "这句没太接住对方的话，看看推荐回复怎么回。",
+      };
+    }
+
+    return wait(450).then(function () {
+      return {
+        ok: true,
+        score: score,
+        usedWord: usedWord,
+        how: noZh ? "no-zh" : inter > 0 ? "overlap" : needWord && usedWord ? "word" : "free",
+        comment: comment,
+        recommended: rec,
+      };
+    });
+  }
+
   return {
     decode, match, scenesOf, siblingsOf, candidatesOf, contentOf, keyOf, normalize,
-    splitLines, speakerCount, wordOfDay, wordPool, wordBatch, wait,
+    splitLines, speakerCount, wordOfDay, wordPool, wordBatch, wait, gradeReply, generateContext,
   };
 })();

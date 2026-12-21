@@ -228,14 +228,60 @@ const ICON = {
 const K_CHATS = "echo.chats.v2";
 const K_SAVED = "echo.saved.v1";
 const K_STATS = "echo.stats.v1";
+const K_SETTINGS = "echo.settings.v1";
 
-/* 设置面板的草稿：改动先落在草稿上，点「保存」才写回 uiLang / teachLang */
-let draftUi = uiLang;
-let draftTeach = teachLang;
+/* 显示与复习偏好（2026-12-16 设置页）：存一个对象，缺项按默认值补。
+   pinyin  off / on / hover；size s / m / l；motion on / reduced；
+   exTrans 例句翻译；offline 离线演示；reviewLimit 每轮复习上限 */
+const SET_DEFAULTS = { pinyin: "on", size: "m", motion: "on", exTrans: true, offline: false, reviewLimit: 10 };
+
+function loadSettings() {
+  const raw = readJSON(K_SETTINGS, {});
+  const out = Object.assign({}, SET_DEFAULTS);
+  if (raw && typeof raw === "object") {
+    if (["off", "on", "hover"].indexOf(raw.pinyin) >= 0) out.pinyin = raw.pinyin;
+    if (["s", "m", "l"].indexOf(raw.size) >= 0) out.size = raw.size;
+    if (["on", "reduced"].indexOf(raw.motion) >= 0) out.motion = raw.motion;
+    if (typeof raw.exTrans === "boolean") out.exTrans = raw.exTrans;
+    if (typeof raw.offline === "boolean") out.offline = raw.offline;
+    if ([5, 10, 15, 20].indexOf(raw.reviewLimit) >= 0) out.reviewLimit = raw.reviewLimit;
+  }
+  return out;
+}
+
+const settings = loadSettings();
+
+function saveSettings() {
+  writeJSON(K_SETTINGS, settings);
+}
+
+/* 把显示类偏好挂到 body 上，样式表按 data-pinyin / data-size / 类名取 */
+function applySettings() {
+  const b = document.body;
+  if (!b) return;
+  b.dataset.pinyin = settings.pinyin;
+  b.dataset.size = settings.size;
+  b.classList.toggle("reduce-motion", settings.motion === "reduced");
+  b.classList.toggle("ex-trans-off", !settings.exTrans);
+  b.classList.toggle("offline-demo", !!settings.offline);
+  const badge = $("#offlineBadge");
+  if (badge) badge.hidden = !settings.offline;
+}
+
+/* 旧收藏条目没有复习档位：补 box / lapses / dueAt，到期时间沿用旧的 2 天规则 */
+function normSaved(list) {
+  return (list || []).map((s) => {
+    const o = Object.assign({}, s);
+    if (typeof o.box !== "number") o.box = 0;
+    if (typeof o.lapses !== "number") o.lapses = 0;
+    if (typeof o.dueAt !== "number") o.dueAt = (o.reviewedAt || o.at || Date.now()) + 2 * 864e5;
+    return o;
+  });
+}
 
 const state = {
   chats: readJSON(K_CHATS, []),
-  saved: readJSON(K_SAVED, []),
+  saved: normSaved(readJSON(K_SAVED, [])),
   stats: readJSON(K_STATS, { decodes: 0, practice: 0, days: [], lastPractice: null }),
   chatId: null,
   wordOffset: 0,
@@ -249,6 +295,8 @@ const state = {
   refs: [],
   /* 引用选择器：open 是否打开，chatId 为空表示还在选会话那一步 */
   clip: { open: false, chatId: null },
+  /* 复习队列会话：进入 #review 时建立，离开即清空 */
+  review: null,
 };
 
 /* 当前会话的引用草稿：已有会话就存进 chat.refs（刷新不丢），空白会话页只在内存里 */
@@ -330,6 +378,17 @@ function setView(name) {
   }
 }
 
+/* My words 板块里有三页：词库 / 复习队列 / 设置。导航仍高亮 My words */
+function showWordsPage(which) {
+  const wp = $("#wordsPage");
+  const rp = $("#reviewPage");
+  const sp = $("#settingsPage");
+  if (wp) wp.hidden = which !== "words";
+  if (rp) rp.hidden = which !== "review";
+  if (sp) sp.hidden = which !== "settings";
+  if (which !== "review") state.review = null;
+}
+
 function route() {
   const raw = location.hash.replace(/^#/, "");
   const parts = raw.split("/").filter(Boolean);
@@ -393,7 +452,20 @@ function route() {
   }
   if (head === "words") {
     setView("words");
+    showWordsPage("words");
     renderWords();
+    return;
+  }
+  if (head === "review") {
+    setView("words");
+    showWordsPage("review");
+    startReview();
+    return;
+  }
+  if (head === "settings") {
+    setView("words");
+    showWordsPage("settings");
+    renderSettings();
     return;
   }
   location.hash = "#home";
@@ -903,13 +975,35 @@ function messageHTML(m, i) {
    一句话常有多个候选（场景 / 关系 / 说话人不同）。按 场景 → 关系 → 说话人 的次序，
    只要这个词的候选里某个维度还有不止一种取值，就挨个问一遍，答完才出结果；
    每答一轮按对得上的答案筛一次候选（只用来选展示哪条和给选项，不用来提前收尾）。
-   只有一个候选的句子、各维度取值都唯一的句子不追问。 */
+   各维度取值都唯一的词（126 个，候选只有一条或候选间没有分歧）固定问一次
+   「对方是谁」（who）：说话人一定是对方，用户要填的是对方的人物身份。
+   who 不参与本地候选筛选，只记进会话、传给解码接口，作为模型分析参考。 */
 const ASK_FIELDS = ["scene", "relation", "speaker"];
 const ASK_FIELD_UI = {
   scene: { q: "ask.q", hint: "ask.hint", pick: "ask.pickPh", label: "ask.scene" },
   relation: { q: "ask.qRelation", hint: "ask.hintRelation", pick: "ask.pickPhRelation", label: "ask.relation" },
   speaker: { q: "ask.qSpeaker", hint: "ask.hintSpeaker", pick: "ask.pickPhSpeaker", label: "ask.speaker" },
+  who: { q: "ask.qWho", hint: "ask.hintWho", pick: "ask.pickPhWho", label: "ask.who" },
 };
+
+/* 「对方是谁」的常见身份：值是中文身份名（会话数据、真模型提示里直接用），
+   界面标签按当前界面语言取；用户自己写的身份原样存 */
+const WHO_OPTIONS = [
+  { value: "室友", key: "whoOpt.roommate" },
+  { value: "同学", key: "whoOpt.classmate" },
+  { value: "同事", key: "whoOpt.colleague" },
+  { value: "领导", key: "whoOpt.boss" },
+  { value: "老师", key: "whoOpt.teacher" },
+  { value: "家人", key: "whoOpt.family" },
+  { value: "情侣", key: "whoOpt.partner" },
+  { value: "服务员", key: "whoOpt.staff" },
+  { value: "陌生人", key: "whoOpt.stranger" },
+];
+
+function whoLabel(value) {
+  const hit = WHO_OPTIONS.find((o) => o.value === value);
+  return hit ? t(hit.key) : value;
+}
 
 function askValueOf(item, field) {
   if (field === "scene") return item.scene ? item.scene.zh : "";
@@ -920,6 +1014,7 @@ function askValueOf(item, field) {
 
 function askLabelOf(value, field) {
   if (field === "speaker") return t(value === "other" ? "ask.speakerOther" : "ask.speakerSelf");
+  if (field === "who") return whoLabel(value);
   const key = field === "relation" ? "relation" : "scene";
   const hit = DECODE_ALL.find((d) => d[key] && d[key].zh === value);
   return hit ? uiPick(hit[key]) : value;
@@ -941,30 +1036,39 @@ function filterCandidates(cands, asked) {
 
 /* 下一个该问的维度：拿这个词的全部候选看哪个维度还有取值分歧，按次序取第一个。
    看的是全部候选而不是筛剩下的那几条——前面答完场景后候选即便只剩一条，
-   关系和说话人是否要确认仍由这个词本身的可能用法决定 */
+   关系和说话人是否要确认仍由这个词本身的可能用法决定。
+   候选只有一条、三维度都没分歧的词（135 个词里的大部分）改问一次「对方是谁」：
+   说话人固定是对方，问的是对方的人物身份；每次换新词都要有一次追问确认 */
 function nextAskField(cands, asked) {
   asked = asked || {};
+  let anySplit = false;
   for (let i = 0; i < ASK_FIELDS.length; i += 1) {
     const field = ASK_FIELDS[i];
-    if (asked[field]) continue;
     const vals = [];
     (cands || []).forEach((d) => {
       const v = askValueOf(d, field);
       if (v && vals.indexOf(v) < 0) vals.push(v);
     });
-    if (vals.length > 1) return field;
+    if (vals.length > 1) {
+      anySplit = true;
+      if (!asked[field]) return field;
+    }
   }
+  if (!anySplit && !asked.who) return "who";
   return null;
 }
 
-/* 选项：场景与关系取当前候选里出现过的值；说话人固定给「我说的 / 对方说的」两项，
-   用户按真实情况选，不必受语料收录了什么限制 */
+/* 选项：场景与关系取当前候选里出现过的值；说话人固定给「我说的 / 对方说的」两项
+   （只在多候选词按说话人有分歧时才问）；人物身份给常见身份，可自填 */
 function askOptionsOf(cands, field) {
   if (field === "speaker") {
     return [
       { value: "self", label: askLabelOf("self", "speaker") },
       { value: "other", label: askLabelOf("other", "speaker") },
     ];
+  }
+  if (field === "who") {
+    return WHO_OPTIONS.map((o) => ({ value: o.value, label: t(o.key) }));
   }
   const out = [];
   (cands || []).forEach((d) => {
@@ -1073,6 +1177,7 @@ function resultHTML(m) {
     <div class="res-chips">
       ${scene ? `<span class="pill">${esc(t("res.scene", { s: scene }))}</span>` : ""}
       ${relation ? `<span class="pill">${esc(t("res.relation", { r: relation }))}</span>` : ""}
+      ${m.who ? `<span class="pill pill-who">${esc(t("res.who", { w: whoLabel(m.who) }))}</span>` : ""}
       ${m.skipped ? `<span class="pill pill-ghost">${esc(t("res.twoReadings"))}</span>` : ""}
     </div>
     ${
@@ -1212,25 +1317,39 @@ function guideDecode(chat, cands, asked, skipped) {
     scene: asked.scene || "",
     relation: asked.relation || "",
     speaker: asked.speaker || "",
+    who: asked.who || "",
     skipped: !!skipped,
   });
 }
 
 function produceResult(chat, opts) {
   opts = opts || {};
-  if (chat.busy) return Promise.resolve();
+  /* 先锚定这次结果对应的「我」的那句：上一个结果还没回来时用户又发了新词，
+     排队期间不能把新消息误当成这次解码的输入 */
+  if (!opts._pinned) {
+    const lastMe = chat.messages.slice().reverse().find((m) => m.role === "me") || {};
+    opts._seed = lastMe.text || "";
+    opts._refs = (lastMe.refs || []).slice();
+    opts._pinned = true;
+  }
+  /* 上一个结果还在路上：排队等它回来再出，别把这次丢弃，也别抢跑 */
+  if (chat.busy) {
+    return EchoEngine.wait(80).then(function () {
+      return produceResult(chat, opts);
+    });
+  }
   chat.busy = true;
   /* 以最后一条「我」的消息为准：多轮对话里每句各自一次解码；
      它带的引用（refs）也是这一次解码的上下文 */
-  const lastMe = chat.messages.slice().reverse().find((m) => m.role === "me") || {};
-  const seed = lastMe.text || "";
-  const refs = lastMe.refs || [];
+  const seed = opts._seed;
+  const refs = opts._refs || [];
   const refsText = refs.map((r) => r.text).join("\n");
   return EchoEngine.decode({
     text: seed,
     scene: opts.scene || "",
     relation: opts.relation || "",
     speaker: opts.speaker || "",
+    who: opts.who || "",
     refsText: refsText,
   }).then(function (res) {
     const item = res.ok ? res.item : DECODE_ALL.find((d) => d.id === opts.itemId) || res.item;
@@ -1244,6 +1363,7 @@ function produceResult(chat, opts) {
           itemId: item.id,
           conf,
           how: res.how,
+          who: opts.who || "",
           skipped: !!opts.skipped,
         },
         refs.length ? { refs: refs.slice() } : {}
@@ -1276,7 +1396,8 @@ function submitAskAnswer(bubble, value, free) {
   const meta = askBubbleMeta(bubble);
   if (!meta) return;
   const { chat, m } = meta;
-  if (chat.busy || m.answer) return;
+  /* 上一个结果还在路上也照样记下这一轮的回答：结果排队，不丢点击 */
+  if (m.answer) return;
   const field = m.step || "scene";
   const raw = String(value == null ? "" : value).trim();
   if (!raw) return;
@@ -1312,6 +1433,7 @@ function submitAskAnswer(bubble, value, free) {
       scene: asked.scene || "",
       relation: asked.relation || "",
       speaker: asked.speaker || "",
+      who: asked.who || "",
       skipped: false,
     });
     return;
@@ -1414,6 +1536,7 @@ function bindThread() {
           scene: asked.scene || "",
           relation: asked.relation || "",
           speaker: asked.speaker || "",
+          who: asked.who || "",
           skipped: true,
         });
         return;
@@ -2203,6 +2326,9 @@ function saveWord(item, src) {
     src: src || "chat",
     at: Date.now(),
     reviewedAt: 0,
+    box: 0,
+    lapses: 0,
+    dueAt: Date.now() + 2 * 864e5,
   });
   saveSaved();
   markDay();
@@ -2213,11 +2339,21 @@ function removeSaved(word) {
   saveSaved();
 }
 
-const DUE_DAYS = 2;
+/* ---- 到期与间隔 ----
+   新存的词 2 天后到期；复习答对（Got it）升一档，间隔 1 → 3 → 7 → 14 → 30 天，
+   到顶后一直按 30 天走；答错（Not yet）回到第 0 档、1 天后再来，
+   并在本轮队列末尾再出现一次（同一轮只重放一次） */
+const REV_GAPS = [1, 3, 7, 14, 30];
+
+function dueList() {
+  const now = Date.now();
+  return state.saved
+    .filter((s) => (s.dueAt || 0) <= now)
+    .sort((a, b) => (a.dueAt || 0) - (b.dueAt || 0));
+}
 
 function dueCount() {
-  const cutoff = Date.now() - DUE_DAYS * 864e5;
-  return state.saved.filter((s) => (s.reviewedAt || s.at) < cutoff).length;
+  return dueList().length;
 }
 
 function renderWords() {
@@ -2238,8 +2374,8 @@ function renderWords() {
   if (list) {
     let rows = state.saved.slice();
     if (state.filter === "due") {
-      const cutoff = Date.now() - DUE_DAYS * 864e5;
-      rows = rows.filter((s) => (s.reviewedAt || s.at) < cutoff);
+      const now = Date.now();
+      rows = rows.filter((s) => (s.dueAt || 0) <= now);
     } else if (state.filter === "chat" || state.filter === "practice") {
       rows = rows.filter((s) => s.src === state.filter);
     }
@@ -2266,7 +2402,13 @@ function renderWords() {
       list.innerHTML = rows
         .map((s) => {
           const srcKey =
-            s.src === "practice" ? "words.srcPractice" : s.src === "word" ? "words.srcWord" : "words.srcChat";
+            s.src === "practice"
+              ? "words.srcPractice"
+              : s.src === "word"
+                ? "words.srcWord"
+                : s.src === "review"
+                  ? "words.srcReview"
+                  : "words.srcChat";
           return `<div class="word-row" data-word="${esc(s.word)}">
             <span class="wr-word">${esc(s.word)}</span>
             <span class="wr-gloss">${esc(s.gloss || s.intent || "")}</span>
@@ -2286,22 +2428,13 @@ function renderWords() {
       <div class="due-v">${
         n ? esc(t(n === 1 ? "due.v1" : "due.v", { n })) : esc(t("due.all"))
       }</div>
-      <button class="btn" type="button" id="reviewBtn"${n ? "" : " disabled"}>${esc(
-      n ? t("due.review") : t("due.nothing")
+      <button class="btn" type="button" id="reviewBtn">${esc(
+      n ? t("due.review") : t("due.random")
     )}</button>`;
     const rb = $("#reviewBtn");
-    if (rb && n) {
+    if (rb) {
       rb.onclick = () => {
-        const cutoff = Date.now() - DUE_DAYS * 864e5;
-        const first = state.saved
-          .filter((x) => (x.reviewedAt || x.at) < cutoff)
-          .sort((a, b) => (a.reviewedAt || a.at) - (b.reviewedAt || b.at))[0];
-        if (first) {
-          first.reviewedAt = Date.now();
-          saveSaved();
-          state.wordOffset = 0;
-          location.hash = "#word/" + encodeURIComponent(first.word);
-        }
+        location.hash = "#review";
       };
     }
   }
@@ -2320,7 +2453,7 @@ function renderWords() {
       <a class="aside-link" href="#practice">${esc(t("log.open"))}</a>`;
   }
 
-  /* 设置与数据：语言住在右上「设置」浮层里，这里只做入口 */
+  /* 设置与数据：不再做浮层，点它进独立的设置页 */
   const set = $("#settingsCard");
   if (set) {
     set.innerHTML = `<div class="aside-k">${esc(t("setCard.k"))}</div>
@@ -2329,42 +2462,803 @@ function renderWords() {
     const b = $("#setOpen");
     if (b)
       b.onclick = () => {
-        const av = $("#avatarBtn");
-        if (av) av.click();
+        location.hash = "#settings";
       };
   }
 }
 
 /* =========================================================
-   六、语言浮层与其它绑定
+   六、设置页、复习队列与其它绑定
    ========================================================= */
-function buildTeachSeg() {
-  const seg = $("#teachSeg");
-  if (!seg) return;
-  const avail = availableTeachLangs(DECODE_ALL);
-  if (!avail.includes(draftTeach)) draftTeach = avail[0] || "en";
-  seg.innerHTML = avail
+/* ---- 设置页（#settings）：版式照 12-14 设计稿「设置与数据」 ---- */
+function setSegHTML(key, label, options, current) {
+  const btns = options
     .map(
-      (k) =>
-        `<button class="seg-btn" type="button" data-lang="${k}" aria-pressed="${
-          k === draftTeach
-        }">${LANGS[k].label}</button>`
+      (o) =>
+        `<button class="set-opt${o.v === current ? " is-on" : ""}" type="button" data-set="${key}" data-val="${esc(
+          String(o.v)
+        )}" aria-pressed="${o.v === current}">${esc(o.l)}</button>`
     )
     .join("");
+  return `<div class="set-row">
+    <div class="set-k">${esc(label)}</div>
+    <div class="set-seg" role="group" aria-label="${esc(label)}">${btns}</div>
+  </div>`;
 }
 
-/* 界面语言只有中英：日语讲解可以先留着，但界面文案没有日文一套 */
-function buildUiSeg() {
-  const seg = $("#uiSeg");
-  if (!seg) return;
-  seg.innerHTML = Object.keys(UI_LANGS)
-    .map(
-      (k) =>
-        `<button class="seg-btn" type="button" data-lang="${k}" aria-pressed="${
-          k === draftUi
-        }">${UI_LANGS[k].label}</button>`
-    )
-    .join("");
+function renderSettings() {
+  const box = $("#settingsPage");
+  if (!box) return;
+  const avail = availableTeachLangs(DECODE_ALL);
+  const uiOpts = Object.keys(UI_LANGS).map((k) => ({ v: k, l: UI_LANGS[k].label }));
+  const teachOpts = Object.keys(LANGS)
+    .filter((k) => avail.indexOf(k) >= 0)
+    .map((k) => ({ v: k, l: LANGS[k].label }));
+  const onOff = [
+    { v: "on", l: t("set.on") },
+    { v: "off", l: t("set.off") },
+  ];
+
+  box.innerHTML = `<div class="settings-page-in">
+    <div class="page-head">
+      <h1 class="page-title">${esc(t("set.title"))}</h1>
+      <p class="page-sub">${esc(t("set.sub"))}</p>
+    </div>
+
+    <div class="set-group">
+      <div class="set-group-k">${esc(t("set.grpLang"))}</div>
+      <div class="set-card">
+        ${setSegHTML("ui", t("set.uiL"), uiOpts, uiLang)}
+        ${setSegHTML("teach", t("set.teachL"), teachOpts, teachLang)}
+        ${setSegHTML("exTrans", t("set.exTrans"), onOff, settings.exTrans ? "on" : "off")}
+      </div>
+    </div>
+
+    <div class="set-group">
+      <div class="set-group-k">${esc(t("set.grpDisplay"))}</div>
+      <div class="set-card">
+        ${setSegHTML(
+          "pinyin",
+          t("set.pinyin"),
+          [
+            { v: "off", l: t("set.off") },
+            { v: "on", l: t("set.on") },
+            { v: "hover", l: t("set.hover") },
+          ],
+          settings.pinyin
+        )}
+        ${setSegHTML(
+          "size",
+          t("set.size"),
+          [
+            { v: "s", l: "S" },
+            { v: "m", l: "M" },
+            { v: "l", l: "L" },
+          ],
+          settings.size
+        )}
+        ${setSegHTML(
+          "motion",
+          t("set.motion"),
+          [
+            { v: "on", l: t("set.on") },
+            { v: "reduced", l: t("set.reduced") },
+          ],
+          settings.motion
+        )}
+      </div>
+    </div>
+
+    <div class="set-group">
+      <div class="set-group-k">${esc(t("set.grpReview"))}</div>
+      <div class="set-card">
+        ${setSegHTML(
+          "limit",
+          t("set.limit"),
+          [5, 10, 15, 20].map((n) => ({ v: String(n), l: String(n) })),
+          String(settings.reviewLimit)
+        )}
+      </div>
+    </div>
+
+    <div class="set-group">
+      <div class="set-group-k">${esc(t("set.grpData"))}</div>
+      <div class="set-card">
+        <div class="set-row">
+          <div class="set-k">${esc(t("set.offline"))}<small class="set-note">${esc(t("set.offlineNote"))}</small></div>
+          <button class="switch${settings.offline ? " is-on" : ""}" id="setOffline" type="button" role="switch" aria-checked="${
+            settings.offline
+          }" aria-label="${esc(t("set.offline"))}"><span class="switch-dot"></span></button>
+        </div>
+        <div class="set-row">
+          <div class="set-k">${esc(t("set.export"))}</div>
+          <button class="set-btn" id="setExport" type="button">${esc(t("set.exportBtn"))}</button>
+        </div>
+        <div class="set-row">
+          <div class="set-k">${esc(t("set.import"))}</div>
+          <button class="set-btn" id="setImport" type="button">${esc(t("set.importBtn"))}</button>
+          <input id="setImportFile" type="file" accept=".json,application/json" hidden />
+        </div>
+      </div>
+    </div>
+
+    <div class="set-card set-danger">
+      <div class="set-row">
+        <div class="set-k">${esc(t("set.clearK"))}<small class="set-note">${esc(t("set.clearNote"))}</small></div>
+        <button class="set-btn" id="setClear" type="button">${esc(t("set.clearBtn"))}</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+/* 界面语言即时生效：没单独定过讲解语言时，讲解跟着界面走 */
+function setUiLang(next) {
+  if (!UI[next] || next === uiLang) return;
+  const avail = availableTeachLangs(DECODE_ALL);
+  const hadTeachPref = !!lsGet("echo.teachLang", null);
+  uiLang = next;
+  if (!hadTeachPref && avail.indexOf(next) >= 0) teachLang = next;
+  if (avail.indexOf(teachLang) < 0) teachLang = avail[0] || "en";
+  lsSet("echo.uiLang", uiLang);
+  lsSet("echo.teachLang", teachLang);
+}
+
+function applySetting(key, val) {
+  if (key === "ui") {
+    setUiLang(val);
+  } else if (key === "teach") {
+    if (LANGS[val]) {
+      teachLang = val;
+      lsSet("echo.teachLang", teachLang);
+    }
+  } else if (key === "exTrans") {
+    settings.exTrans = val === "on";
+    saveSettings();
+  } else if (key === "pinyin") {
+    settings.pinyin = val;
+    saveSettings();
+  } else if (key === "size") {
+    settings.size = val;
+    saveSettings();
+  } else if (key === "motion") {
+    settings.motion = val;
+    saveSettings();
+  } else if (key === "limit") {
+    const n = Number(val);
+    if ([5, 10, 15, 20].indexOf(n) >= 0) {
+      settings.reviewLimit = n;
+      saveSettings();
+    }
+  }
+  applySettings();
+  applyI18n();
+  rerender();
+}
+
+/* ---- 导出 / 导入 / 清空 ---- */
+function exportData() {
+  try {
+    const keys = [K_CHATS, K_SAVED, K_STATS, K_DRAFT, K_SETTINGS, "echo.uiLang", "echo.teachLang"];
+    const data = {};
+    keys.forEach((k) => {
+      const raw = lsGet(k, null);
+      if (raw !== null) data[k] = raw;
+    });
+    const payload = { app: "echo", version: 1, exportedAt: new Date().toISOString(), data: data };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const d = new Date();
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "echo-backup-" + d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) + ".json";
+    document.body.appendChild(a);
+    a.click();
+    if (a.remove) a.remove();
+    setTimeout(function () {
+      try {
+        URL.revokeObjectURL(url);
+      } catch (e) {
+        /* 忽略 */
+      }
+    }, 800);
+    toast(t("set.exportOk"));
+  } catch (e) {
+    toast(t("set.exportFail"));
+  }
+}
+
+function clearEchoStorage() {
+  try {
+    const keys = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const k = localStorage.key(i);
+      if (k && k.indexOf("echo.") === 0) keys.push(k);
+    }
+    keys.forEach((k) => localStorage.removeItem(k));
+  } catch (e) {
+    /* 忽略 */
+  }
+}
+
+/* 导入成功后把内存里的状态重新从 localStorage 读回来，不刷新页面 */
+function reloadFromStorage() {
+  state.chats = readJSON(K_CHATS, []);
+  state.saved = normSaved(readJSON(K_SAVED, []));
+  state.stats = readJSON(K_STATS, { decodes: 0, practice: 0, days: [], lastPractice: null });
+  state.chatId = null;
+  state.review = null;
+  uiLang = lsGet("echo.uiLang", DEFAULT_UI);
+  if (!UI[uiLang]) uiLang = DEFAULT_UI;
+  teachLang = lsGet("echo.teachLang", DEFAULT_TEACH);
+  if (!LANGS[teachLang]) teachLang = DEFAULT_TEACH;
+  Object.assign(settings, loadSettings());
+  applySettings();
+  applyI18n();
+  rerender();
+}
+
+function importData(file) {
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = function () {
+    let obj = null;
+    try {
+      obj = JSON.parse(String(reader.result || ""));
+    } catch (e) {
+      obj = null;
+    }
+    if (!obj || obj.app !== "echo" || !obj.data || typeof obj.data !== "object") {
+      toast(t("set.importBad"));
+      return;
+    }
+    try {
+      if (!window.confirm(t("set.importConfirm"))) return;
+    } catch (e) {
+      /* 没有 confirm 就继续 */
+    }
+    clearEchoStorage();
+    Object.keys(obj.data).forEach((k) => {
+      if (k.indexOf("echo.") !== 0) return;
+      const v = obj.data[k];
+      try {
+        localStorage.setItem(k, typeof v === "string" ? v : JSON.stringify(v));
+      } catch (e) {
+        /* 忽略 */
+      }
+    });
+    reloadFromStorage();
+    toast(t("set.importOk"));
+  };
+  reader.onerror = function () {
+    toast(t("set.importReadFail"));
+  };
+  reader.readAsText(file);
+}
+
+function clearAllData() {
+  try {
+    if (!window.confirm(t("set.clearConfirm"))) return;
+  } catch (e) {
+    /* 没有 confirm 就继续 */
+  }
+  clearEchoStorage();
+  state.chats = [];
+  state.saved = [];
+  state.stats = { decodes: 0, practice: 0, days: [], lastPractice: null };
+  state.review = null;
+  state.refs = [];
+  uiLang = DEFAULT_UI;
+  teachLang = DEFAULT_TEACH;
+  Object.assign(settings, SET_DEFAULTS);
+  applySettings();
+  applyI18n();
+  toast(t("toast.cleared"));
+  location.hash = "#home";
+}
+
+/* ---- 复习队列（#review）：版式照 12-14 设计稿「复习队列」 ----
+   随时可进（Review 按钮常亮）：到期词按到期先后排前面，不够 settings.reviewLimit
+   的缺额从全部词卡库（wordPool，135 词）随机补，优先避开上一轮刚做过的词。
+   每题先遮住 B 句自己猜，Show 揭示；Not yet 放回本轮队尾一次、明天再来；
+   Got it 升一档（间隔 1/3/7/14/30 天）。
+   随机补进来的未收藏词：作答那一刻自动收进 My words（src = "review"）并记进度。 */
+
+function shufflePick(list) {
+  const out = list.slice();
+  for (let i = out.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const t = out[i];
+    out[i] = out[j];
+    out[j] = t;
+  }
+  return out;
+}
+
+function maskLine(zh) {
+  const punct = "，。！？、…,.!?;；:： " ;
+  let out = "";
+  for (let i = 0; i < zh.length; i += 1) {
+    const ch = zh.charAt(i);
+    if (punct.indexOf(ch) >= 0) out += ch;
+    else out += "— ";
+  }
+  return out.replace(/\s+$/, "");
+}
+
+function reviewCorpusItem(word, entry) {
+  const items = DECODE_ALL.filter((d) => EchoEngine.keyOf(d).trim() === word);
+  if (!items.length) return null;
+  return items.find((d) => d.context && d.context.zh) || items[0];
+}
+
+/* 缺上下文的词：语境由 EchoEngine.generateContext 生成（本地兜底，接真模型只换那一处）。
+   按词缓存在内存里：本轮、再来一轮或重新进复习都不重复生成；刷新页面后重算。 */
+const revGen = {};
+const revGenLoading = {};
+
+function ensureReviewGen(word, item) {
+  if (!word || !item || revGen[word] || revGenLoading[word]) return;
+  revGenLoading[word] = true;
+  EchoEngine.generateContext(item).then(
+    function (g) {
+      revGenLoading[word] = false;
+      if (!g || !g.ok) return;
+      revGen[word] = g;
+      /* 用户还在同一题答题态就重绘成带语境的新题型；已经揭晓/离开这题就不打扰 */
+      const rv = state.review;
+      if (rv && rv.mode === "ask" && rv.queue[rv.idx] === word && !rv.revealed && !rv.grade) renderReview();
+    },
+    function () {
+      revGenLoading[word] = false;
+    }
+  );
+}
+
+function startReview() {
+  const limit = settings.reviewLimit || 10;
+  /* 「再来一轮」时 state.review 还是上一轮：随机补词尽量避开刚做过的 */
+  const prev = state.review && state.review.queue ? state.review.queue.slice() : [];
+  const due = dueList();
+  const queue = due.slice(0, limit).map((s) => s.word);
+  const taken = {};
+  queue.forEach((w) => {
+    taken[w] = true;
+  });
+  const need = limit - queue.length;
+  const pool = EchoEngine.wordPool();
+  if (need > 0 && pool.length) {
+    let cands = pool.filter((w) => !taken[w] && prev.indexOf(w) < 0);
+    if (cands.length < need) cands = pool.filter((w) => !taken[w]);
+    shufflePick(cands)
+      .slice(0, need)
+      .forEach((w) => queue.push(w));
+  }
+  state.review = {
+    queue,
+    idx: 0,
+    got: 0,
+    notYet: 0,
+    scores: [],
+    requeued: {},
+    revealed: false,
+    expanded: false,
+    mode: "ask",
+    /* 回复输入框：draft 随输入更新，grade 是本地模拟打分结果 */
+    draft: "",
+    grade: null,
+    grading: false,
+  };
+  renderReview();
+}
+
+/* 复习卡的数据与题型。语料里四种走向：
+   reply   对方说了那句、轮到你回（104 词）：遮住你的原句，写回复，参考=可以这样回
+   predict 你先开口说了 context、对方回你（13 词）：遮住对方的原句，猜对方怎么回，参考=原句
+   say     没上下文、要你开口的词（4 词）：没有对方台词，用这个词自己说一句
+   hear    没上下文、对方开口的词（14 词）：对方那句直接当语境，写你会怎么回 */
+function reviewData(word) {
+  const entry = state.saved.find((s) => s.word === word) || null;
+  const item = reviewCorpusItem(word, entry);
+  const c = item ? contentOf(item) : {};
+  const zh = item ? item.zh : (entry && entry.zh) || word;
+  const ctx = item && item.context && item.context.zh ? tidy(item.context.zh, 80) : "";
+  const surface = item && item.surface ? String(item.surface).trim() : "";
+  const hint = surface || (entry && (entry.gloss || entry.intent)) || "";
+  const literal = c.literal || "";
+  const reply = (c.replies || [])[0] || null;
+  const scene = item && item.scene ? uiPick(item.scene) : "";
+  const relation = item && item.relation ? uiPick(item.relation) : "";
+  const tgt = item && item.targetSpeaker ? item.targetSpeaker : "";
+  const ctxSpokeByMe = !!(item && item.contextSpeaker && item.contextSpeaker.zh === "我");
+  const replies = c.replies || [];
+  /* 缺上下文的词：拿已生成的语境（还没生成时按旧降级题先显示，回来后重绘） */
+  const gen = item && !ctx ? revGen[word] || null : null;
+
+  let kind = "hear";
+  let askKey = "rev.askHear";
+  let needWord = false;
+  let lead = "";
+  let heard = "";
+  let heardWho = t("rev.sayThem");
+  let masked = "";
+  let maskedWho = t("rev.sayYou");
+  let reveal = zh;
+  let references = replies;
+
+  if (ctx) {
+    heard = ctx;
+    if (ctxSpokeByMe) {
+      kind = "predict";
+      askKey = "rev.askPred";
+      needWord = true;
+      heardWho = t("rev.sayYou");
+      masked = zh;
+      maskedWho = t("rev.sayThem");
+      /* 猜的是对方那句：拿原句当参考，不拿「接着你可以怎么回」的 replies */
+      references = [{ zh: zh, en: literal }];
+    } else {
+      kind = "reply";
+      askKey = "rev.askReply";
+      needWord = true;
+      heardWho = (item && item.contextSpeaker && uiPick(item.contextSpeaker)) || t("rev.sayThem");
+      masked = zh;
+      maskedWho = t("rev.sayYou");
+      references = replies;
+    }
+  } else if (gen && gen.ok) {
+    /* 补成前置对话：lead 是生成的前情，line 是台词。
+       目标词是对方说的（targetSpeaker=other）：A 行给对方那句，遮住你的参考回复；
+       目标词是你说的（self）：A 行没有台词，遮住你要说的那句 */
+    const gLine = gen.line || zh;
+    lead = gen.lead || "";
+    reveal = gLine;
+    if (tgt === "self") {
+      kind = "genSelf";
+      askKey = "rev.askLine";
+      needWord = true;
+      masked = gLine;
+      maskedWho = t("rev.sayYou");
+      references = replies.length ? replies : [{ zh: gLine, en: literal }];
+    } else {
+      kind = "genReply";
+      askKey = "rev.askHear";
+      needWord = false;
+      heard = gLine;
+      heardWho = t("rev.sayThem");
+      const ans = replies[0] && replies[0].zh ? replies[0].zh : gLine;
+      masked = ans;
+      maskedWho = t("rev.sayYou");
+      reveal = ans;
+      references = replies.length ? replies : [{ zh: gLine, en: literal }];
+    }
+  } else if (tgt === "self") {
+    kind = "say";
+    askKey = "rev.askLine";
+    needWord = true;
+    masked = zh;
+    maskedWho = t("rev.sayYou");
+    references = replies.length ? replies : [{ zh: zh, en: literal }];
+  } else {
+    kind = "hear";
+    askKey = "rev.askHear";
+    needWord = false;
+    heard = zh;
+    heardWho = t("rev.sayThem");
+    references = replies;
+  }
+  const rec = references[0] || null;
+
+  return {
+    entry, item, c, zh, ctx, hint, literal, reply, word,
+    scene, relation, kind, askKey, needWord, heard, heardWho, masked, maskedWho,
+    lead, reveal, gen, needsGen: !!(item && !ctx),
+    references, rec,
+  };
+}
+
+function revRecHTML(rec) {
+  if (!rec || !rec.zh) return "";
+  const tr = trOf(rec);
+  return `<div class="rev-rec">
+    <div class="rev-rec-k">${esc(t("rev.replyK"))}</div>
+    <div class="rev-rec-v">「${esc(rec.zh)}」${tr ? `<em>${esc(tr)}</em>` : ""}</div>
+  </div>`;
+}
+
+function reviewGradeHTML(g) {
+  if (!g) return "";
+  return `<div class="rev-grade">
+    <div class="rev-grade-head">
+      <span class="rev-grade-k">${esc(t("rev.gradeK"))}</span>
+      <span class="rev-grade-score">${esc(String(g.score))} / 5</span>
+    </div>
+    <div class="rev-grade-your"><span>${esc(t("rev.yourK"))}</span>「${esc(tidy(g.userText || "", 60))}」</div>
+    <p class="rev-grade-comment">${esc(pick(g.comment) || "")}</p>
+    ${revRecHTML(g.recommended)}
+  </div>`;
+}
+
+/* 提交回复：占位「打分中」，等 EchoEngine.gradeReply 回来再出分与推荐回复 */
+function submitReviewReply() {
+  const rv = state.review;
+  if (!rv || rv.mode === "feedback" || rv.grading || rv.grade) return;
+  const el = $("#revReply");
+  if (!el) return;
+  const val = String(el.value || "").trim();
+  if (!val) {
+    el.focus();
+    return;
+  }
+  const word = rv.queue[rv.idx];
+  const d = reviewData(word);
+  rv.draft = val;
+  rv.grading = true;
+  renderReview();
+  EchoEngine.gradeReply({
+    word: word,
+    userText: val,
+    references: d.references,
+    needWord: d.needWord,
+  }).then(function (res) {
+    if (state.review !== rv || rv.queue[rv.idx] !== word) return;
+    rv.grading = false;
+    if (res && res.ok) {
+      rv.grade = {
+        score: res.score,
+        comment: res.comment,
+        recommended: res.recommended,
+        userText: val,
+      };
+      rv.scores.push(res.score);
+      rv.revealed = true;
+    }
+    renderReview();
+  });
+}
+
+/* 缺上下文词生成出来的语境行：前情放浅底小块里，标 Context */
+function leadHTML(d) {
+  if (!d || !d.lead) return "";
+  return `<div class="rev-lead"><span class="rev-lead-k">${esc(t("rev.leadK"))}</span><span class="rev-lead-v">${esc(d.lead)}</span></div>`;
+}
+
+function sampleHTML(d) {
+  const c = d.c || {};
+  const layers = [];
+  if (c.literal) layers.push(`<div class="rev-layer"><span>${esc(t("res.literal"))}</span><b>${esc(c.literal)}</b></div>`);
+  if (c.intent) layers.push(`<div class="rev-layer"><span>${esc(t("res.meant"))}</span><b>${esc(c.intent)}</b></div>`);
+  if (c.emotion) layers.push(`<div class="rev-layer"><span>${esc(t("res.tone"))}</span><b>${esc(c.emotion)}</b></div>`);
+  const rep = d.reply;
+  const repTr = rep ? trOf(rep) : "";
+  /* A 行：有语料上下文用它；生成题用生成的那一方台词；B 行用揭晓文本 */
+  const headA = d.ctx || (d.gen ? d.heard : "");
+  const headB = d.reveal || d.zh;
+  return `<div class="rev-sample">
+    <div class="rev-sample-k">${esc(t("rev.sampleK"))}</div>
+    ${d.lead ? `<div class="rev-sample-lead"><span class="rev-lead-k">${esc(t("rev.leadK"))}</span>${esc(d.lead)}</div>` : ""}
+    ${headA ? `<div class="rev-sample-line"><span class="rev-who">A</span><span>${esc(headA)}</span></div>` : ""}
+    <div class="rev-sample-line"><span class="rev-who">B</span><span>${esc(headB)}</span></div>
+    ${d.literal && !d.gen ? `<div class="rev-sample-tr">${esc(d.literal)}</div>` : ""}
+    <div class="rev-sample-layers">${layers.join("")}</div>
+    ${
+      rep
+        ? `<div class="rev-sample-reply"><span class="rev-sample-rep">${esc(t("rev.replyK"))}</span>「${esc(
+            rep.zh
+          )}」${repTr ? `<em>${esc(repTr)}</em>` : ""}</div>`
+        : ""
+    }
+  </div>`;
+}
+
+function renderReview() {
+  const box = $("#reviewPage");
+  if (!box) return;
+  const rv = state.review;
+  if (!rv) {
+    box.innerHTML = "";
+    return;
+  }
+
+  /* 队列空（直接打开 #review 且没有到期词） */
+  if (!rv.queue.length) {
+    box.innerHTML = `<div class="rev-wrap">
+      <div class="rev-head">
+        <div class="rev-title-row">
+          <h1 class="rev-title">${esc(t("set.grpReview"))}</h1>
+          <button class="rev-exit" type="button" data-rev="back">${esc(t("rev.exit"))}</button>
+        </div>
+      </div>
+      <div class="rev-done">
+        <h1 class="rev-done-title">${esc(t("rev.emptyTitle"))}</h1>
+        <p class="rev-done-sub">${esc(t("rev.emptySub"))}</p>
+        <div class="rev-actions">
+          <button class="rev-btn rev-btn-primary" type="button" data-rev="back">${esc(t("rev.emptyAct"))}</button>
+        </div>
+      </div>
+    </div>`;
+    return;
+  }
+
+  /* 做完了：简单小结（全词库随机补，只要词库有词就能再来一轮）；打过分再加一格平均分 */
+  if (rv.idx >= rv.queue.length) {
+    const more = EchoEngine.wordPool().length;
+    const graded = rv.scores ? rv.scores.length : 0;
+    let avg = 0;
+    if (graded) {
+      let sum = 0;
+      rv.scores.forEach((s) => {
+        sum += s;
+      });
+      avg = Math.round((sum / graded) * 10) / 10;
+    }
+    box.innerHTML = `<div class="rev-wrap">
+      <div class="rev-done">
+        <h1 class="rev-done-title">${esc(t("rev.sumTitle"))}</h1>
+        <p class="rev-done-sub">${esc(t("rev.sumSub"))}</p>
+        <div class="rev-done-grid${graded ? " is-three" : ""}">
+          <div class="rev-done-cell"><b>${rv.got}</b><span>${esc(t("rev.sumGot"))}</span></div>
+          <div class="rev-done-cell"><b>${rv.notYet}</b><span>${esc(t("rev.sumNot"))}</span></div>
+          ${graded ? `<div class="rev-done-cell"><b>${esc(String(avg))}</b><span>${esc(t("rev.sumAvg"))}</span></div>` : ""}
+        </div>
+        <div class="rev-actions">
+          <button class="rev-btn rev-btn-ghost" type="button" data-rev="back">${esc(t("rev.sumBack"))}</button>
+          ${more ? `<button class="rev-btn rev-btn-primary" type="button" data-rev="again">${esc(t("rev.sumAgain"))}</button>` : ""}
+        </div>
+      </div>
+    </div>`;
+    return;
+  }
+
+  const word = rv.queue[rv.idx];
+  const d = reviewData(word);
+  /* 缺上下文的词：先触发语境生成（缓存里有就不重复调）；回来前先按降级题渲染 */
+  if (rv.mode === "ask" && d.needsGen && !d.gen) ensureReviewGen(word, d.item);
+
+  /* 做错了的反馈态：答案揭开、给「看它在对话里怎么用」入口和下一张按钮 */
+  if (rv.mode === "feedback") {
+    box.innerHTML = `<div class="rev-wrap">
+      <div class="rev-head">
+        <div class="rev-title-row">
+          <h1 class="rev-title">${esc(t("rev.title", { i: rv.idx + 1, n: rv.queue.length }))}</h1>
+          <button class="rev-exit" type="button" data-rev="exit">${esc(t("rev.exit"))}</button>
+        </div>
+        <div class="rev-progress"><span style="width:${Math.round(((rv.idx + 1) / rv.queue.length) * 100)}%"></span></div>
+      </div>
+      <div class="rev-card is-miss">
+        <div class="rev-kicker">${esc(t("rev.kicker"))}</div>
+        ${leadHTML(d)}
+        ${d.heard ? `<div class="rev-line"><span class="rev-who">A · ${esc(d.heardWho)}</span><span class="rev-say">${esc(d.heard)}</span></div>` : ""}
+        ${d.masked ? `<div class="rev-line"><span class="rev-who">B · ${esc(d.maskedWho)}</span><span class="rev-say rev-ans">${esc(d.reveal)}</span></div>` : ""}
+        ${d.hint ? `<div class="rev-hint">${esc(t("rev.hint", { h: d.hint }))}</div>` : ""}
+        ${settings.exTrans && d.literal ? `<div class="rev-tr">${esc(d.literal)}</div>` : ""}
+        <div class="rev-miss-note">${esc(t("rev.requeued"))}</div>
+        ${rv.grade ? reviewGradeHTML(rv.grade) : d.kind !== "predict" && d.rec ? revRecHTML(d.rec) : ""}
+      </div>
+      <div class="rev-use">
+        <button class="rev-link" type="button" data-rev="sample" aria-expanded="${rv.expanded ? "true" : "false"}">${
+          rv.expanded ? esc(t("rev.hideUse")) : esc(t("rev.seeInUse"))
+        }</button>
+        ${rv.expanded ? sampleHTML(d) : ""}
+      </div>
+      <div class="rev-actions">
+        <button class="rev-btn rev-btn-primary" type="button" data-rev="next">${esc(t("rev.next"))}</button>
+      </div>
+    </div>`;
+    return;
+  }
+
+  /* 答题态：场景/关系 + 语境句（或对方那句）+ 遮住的 B 句 + 回复输入/打分结果 */
+  const pills =
+    d.scene || d.relation
+      ? `<div class="rev-meta">
+          ${d.scene ? `<span class="pill">${esc(t("res.scene", { s: d.scene }))}</span>` : ""}
+          ${d.relation ? `<span class="pill">${esc(t("res.relation", { r: d.relation }))}</span>` : ""}
+        </div>`
+      : "";
+  box.innerHTML = `<div class="rev-wrap">
+    <div class="rev-head">
+      <div class="rev-title-row">
+        <h1 class="rev-title">${esc(t("rev.title", { i: rv.idx + 1, n: rv.queue.length }))}</h1>
+        <button class="rev-exit" type="button" data-rev="exit">${esc(t("rev.exit"))}</button>
+      </div>
+      <div class="rev-progress"><span style="width:${Math.round(((rv.idx + 1) / rv.queue.length) * 100)}%"></span></div>
+    </div>
+    <div class="rev-card">
+      <div class="rev-kicker">${esc(t("rev.kicker"))}</div>
+      ${pills}
+      ${leadHTML(d)}
+      ${d.heard ? `<div class="rev-line"><span class="rev-who">A · ${esc(d.heardWho)}</span><span class="rev-say">${esc(d.heard)}</span></div>` : ""}
+      ${
+        d.masked
+          ? `<div class="rev-line"><span class="rev-who">B · ${esc(d.maskedWho)}</span>${
+              rv.revealed
+                ? `<span class="rev-say rev-ans">${esc(d.reveal)}</span>`
+                : `<span class="rev-say rev-blank" role="text" aria-label="${esc(t("rev.blankAria"))}">${esc(maskLine(d.reveal))}</span>`
+            }</div>`
+          : ""
+      }
+      ${d.hint ? `<div class="rev-hint">${esc(t("rev.hint", { h: d.hint }))}</div>` : ""}
+      ${rv.revealed && settings.exTrans && d.literal ? `<div class="rev-tr">${esc(d.literal)}</div>` : ""}
+      ${d.masked && !rv.revealed ? `<button class="btn btn-primary rev-show" type="button" data-rev="show">${esc(t("rev.show"))}</button>` : ""}
+      ${
+        rv.grade
+          ? reviewGradeHTML(rv.grade)
+          : `<div class="rev-reply">
+              <label class="rev-reply-k" for="revReply">${esc(t(d.askKey, { w: word }))}</label>
+              <div class="rev-reply-row">
+                <input class="field rev-reply-in" id="revReply" type="text" autocomplete="off" placeholder="${esc(t("rev.replyPh"))}" value="${esc(rv.draft || "")}"${rv.grading ? " disabled" : ""} />
+                <button class="btn btn-primary rev-reply-btn" type="button" data-rev="grade"${rv.grading ? " disabled" : ""}>${esc(t(rv.grading ? "rev.grading" : "rev.gradeBtn"))}</button>
+              </div>
+            </div>`
+      }
+    </div>
+    <div class="rev-actions">
+      <button class="rev-btn rev-btn-ghost" type="button" data-rev="notyet">${esc(t("rev.notYet"))}</button>
+      <button class="rev-btn rev-btn-primary" type="button" data-rev="got">${esc(t("rev.gotIt"))}</button>
+    </div>
+    <p class="rev-foot">${esc(t("rev.footNote"))}</p>
+  </div>`;
+}
+
+function answerReview(got) {
+  const rv = state.review;
+  if (!rv || rv.idx >= rv.queue.length) return;
+  const word = rv.queue[rv.idx];
+  const now = Date.now();
+  let e = state.saved.find((s) => s.word === word);
+  if (!e) {
+    /* 随机抽到的未收藏词：作答那一刻才收进 My words（只看了题就退出不入库），字段照 saveWord */
+    const info = reviewData(word);
+    const c = info.c || {};
+    e = {
+      word,
+      pinyin: (info.item && info.item.pinyin) || "",
+      gloss: tidy(c.literal || firstSentence(c.intent || "") || "", 70),
+      intent: tidy(firstSentence(c.intent || ""), 90),
+      zh: info.zh || word,
+      src: "review",
+      at: now,
+      reviewedAt: 0,
+      box: 0,
+      lapses: 0,
+      dueAt: now,
+    };
+    state.saved.unshift(e);
+  }
+  if (got) {
+    const box = Math.min((e.box || 0) + 1, REV_GAPS.length);
+    e.box = box;
+    e.dueAt = now + REV_GAPS[box - 1] * 864e5;
+    e.reviewedAt = now;
+    rv.got += 1;
+    saveSaved();
+    markDay();
+    rv.idx += 1;
+    rv.revealed = false;
+    rv.expanded = false;
+    rv.mode = "ask";
+    rv.draft = "";
+    rv.grade = null;
+    rv.grading = false;
+    renderReview();
+    return;
+  }
+  /* 还没记牢：回到第 0 档、明天到期；同一轮只在队尾重放一次 */
+  e.box = 0;
+  e.lapses = (e.lapses || 0) + 1;
+  e.dueAt = now + 864e5;
+  e.reviewedAt = now;
+  rv.notYet += 1;
+  if (!rv.requeued[word]) {
+    rv.requeued[word] = true;
+    rv.queue.push(word);
+  }
+  saveSaved();
+  markDay();
+  rv.revealed = true;
+  rv.expanded = false;
+  rv.mode = "feedback";
+  renderReview();
 }
 
 function rerender() {
@@ -2396,7 +3290,9 @@ function rerender() {
     else if (parts[2] === "done") renderRecap(sceneOf(parts[1]));
     else renderArena(sceneOf(parts[1]));
   } else if (view === "words") {
-    renderWords();
+    if (location.hash === "#settings") renderSettings();
+    else if (location.hash === "#review") renderReview();
+    else renderWords();
   }
 }
 
@@ -2450,29 +3346,6 @@ function sendChatText(text, refsArg) {
   }
 }
 
-function openSettings() {
-  const avatar = $("#avatarBtn");
-  const pop = $("#avatarPop");
-  if (!avatar || !pop) return;
-  draftUi = uiLang;
-  draftTeach = teachLang;
-  buildUiSeg();
-  buildTeachSeg();
-  pop.hidden = false;
-  avatar.setAttribute("aria-expanded", "true");
-}
-
-function closeSettings(focusBack) {
-  const avatar = $("#avatarBtn");
-  const pop = $("#avatarPop");
-  if (!pop || pop.hidden) return;
-  pop.hidden = true;
-  if (avatar) {
-    avatar.setAttribute("aria-expanded", "false");
-    if (focusBack) avatar.focus();
-  }
-}
-
 /* ---- 窄屏历史抽屉（≤1080）：顶栏「历史」按钮开合，样式见 main.css ---- */
 function openSide() {
   const btn = $("#chatHist");
@@ -2500,115 +3373,105 @@ function closeSide(focusBack) {
   }
 }
 
-/* 设置只在点「保存」后生效：界面语言、讲解语言一起写回并重绘当前这一屏 */
-function commitSettings() {
-  const avail = availableTeachLangs(DECODE_ALL);
-  let nextUi = UI[draftUi] ? draftUi : uiLang;
-  let nextTeach = LANGS[draftTeach] ? draftTeach : teachLang;
-  const hadTeachPref = !!lsGet("echo.teachLang", null);
-  /* 从没单独定过讲解语言时，换界面语言顺带把讲解也带上（能选的话） */
-  if (!hadTeachPref && nextUi !== uiLang && draftTeach === teachLang && avail.includes(nextUi)) {
-    nextTeach = nextUi;
-  }
-  if (!avail.includes(nextTeach)) nextTeach = avail[0] || "en";
-
-  uiLang = nextUi;
-  teachLang = nextTeach;
-  draftUi = nextUi;
-  draftTeach = nextTeach;
-  lsSet("echo.uiLang", uiLang);
-  lsSet("echo.teachLang", teachLang);
-  applyI18n();
-  buildUiSeg();
-  buildTeachSeg();
-  rerender();
-  closeSettings(false);
-  toast(t("set.savedToast"));
-}
-
 function bindChrome() {
-  /* 设置浮层：点开是当前设置；选项只改草稿，点 Save 才应用 */
-  const avatar = $("#avatarBtn");
-  const pop = $("#avatarPop");
-  if (avatar && pop) {
-    avatar.addEventListener("click", (e) => {
-      e.stopPropagation();
-      if (pop.hidden) openSettings();
-      else closeSettings(false);
-    });
-    document.addEventListener("click", (e) => {
-      if (pop.hidden) return;
-      if (pop.contains(e.target) || e.target === avatar) return;
-      closeSettings(false);
-    });
-    document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && !pop.hidden) closeSettings(false);
-    });
-  }
-
-  /* 侧栏 Settings：和头像同一个浮层，不另做一屏 */
+  /* 设置入口（顶栏齿轮、侧栏 Settings、词库设置卡都是链接 #settings） */
   const sideSet = $("#sideSettings");
-  if (sideSet && avatar && pop) {
+  if (sideSet) {
     sideSet.addEventListener("click", () => {
-      openSettings();
-      avatar.scrollIntoView({ block: "nearest" });
+      closeSide(false);
+      location.hash = "#settings";
     });
   }
 
-  /* 界面语言草稿：只重画分段高亮，不立刻改页面 */
-  const uiSeg = $("#uiSeg");
-  if (uiSeg) {
-    uiSeg.addEventListener("click", (e) => {
-      /* buildUiSeg 会换掉整组按钮，点击目标随即脱离 DOM；
-         不拦住冒泡，外层的「点外面关闭」会把它当成点到浮层外面 */
-      e.stopPropagation();
-      const b = e.target.closest(".seg-btn");
-      if (!b || b.dataset.lang === draftUi) return;
-      draftUi = b.dataset.lang;
-      buildUiSeg();
-    });
-  }
-
-  const popX = $("#popClose");
-  if (popX && pop) {
-    popX.addEventListener("click", () => closeSettings(true));
-  }
-
-  /* 讲解语言草稿：同上，等 Save */
-  const seg = $("#teachSeg");
-  if (seg) {
-    seg.addEventListener("click", (e) => {
-      e.stopPropagation();
-      const b = e.target.closest(".seg-btn");
-      if (!b || b.dataset.lang === draftTeach) return;
-      draftTeach = b.dataset.lang;
-      buildTeachSeg();
-    });
-  }
-
-  const saveBtn = $("#setSave");
-  if (saveBtn) {
-    saveBtn.addEventListener("click", commitSettings);
-  }
-
-  const clearBtn = $("#clearBtn");
-  if (clearBtn) {
-    clearBtn.addEventListener("click", () => {
-      /* 清空不可撤销：这一类保留确认弹窗（个别内嵌浏览器没有 confirm，没有就放行） */
-      try {
-        if (!window.confirm(t("set.clearConfirm"))) return;
-      } catch (e) {
-        /* 没有 confirm 就继续 */
+  /* 设置页：点分段即生效；开关、导出、导入、清空 */
+  const setPage = $("#settingsPage");
+  if (setPage) {
+    setPage.addEventListener("click", (e) => {
+      const opt = e.target.closest(".set-opt");
+      if (opt && opt.dataset.set) {
+        if (opt.classList.contains("is-on")) return;
+        applySetting(opt.dataset.set, opt.dataset.val);
+        return;
       }
-      state.chats = [];
-      state.saved = [];
-      state.stats = { decodes: 0, practice: 0, days: [], lastPractice: null };
-      saveChats();
-      saveSaved();
-      saveStats();
-      toast(t("toast.cleared"));
-      location.hash = "#home";
-      route();
+      if (e.target.closest("#setOffline")) {
+        settings.offline = !settings.offline;
+        saveSettings();
+        applySettings();
+        rerender();
+        toast(t(settings.offline ? "set.offlineOn" : "set.offlineOff"));
+        return;
+      }
+      if (e.target.closest("#setExport")) {
+        exportData();
+        return;
+      }
+      if (e.target.closest("#setImport")) {
+        const f = $("#setImportFile");
+        if (f) f.click();
+        return;
+      }
+      if (e.target.closest("#setClear")) {
+        clearAllData();
+        return;
+      }
+    });
+    setPage.addEventListener("change", (e) => {
+      const f = e.target.closest("#setImportFile");
+      if (f && f.files && f.files[0]) {
+        importData(f.files[0]);
+        f.value = "";
+      }
+    });
+  }
+
+  /* 复习队列：按钮全部走委托，每题重绘后不用重新绑 */
+  const revPage = $("#reviewPage");
+  if (revPage) {
+    revPage.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-rev]");
+      if (!b) return;
+      const act = b.dataset.rev;
+      const rv = state.review;
+      if (act === "exit" || act === "back") {
+        state.review = null;
+        location.hash = "#words";
+        return;
+      }
+      if (!rv) return;
+      if (act === "show") {
+        rv.revealed = true;
+        renderReview();
+      } else if (act === "sample") {
+        rv.expanded = !rv.expanded;
+        renderReview();
+      } else if (act === "next") {
+        rv.idx += 1;
+        rv.revealed = false;
+        rv.expanded = false;
+        rv.mode = "ask";
+        rv.draft = "";
+        rv.grade = null;
+        rv.grading = false;
+        renderReview();
+      } else if (act === "grade") {
+        submitReviewReply();
+      } else if (act === "got") {
+        answerReview(true);
+      } else if (act === "notyet") {
+        answerReview(false);
+      } else if (act === "again") {
+        startReview();
+      }
+    });
+    /* 回复输入框：边打边存草稿，回车提交打分 */
+    revPage.addEventListener("input", (e) => {
+      if (e.target && e.target.id === "revReply" && state.review) state.review.draft = e.target.value;
+    });
+    revPage.addEventListener("keydown", (e) => {
+      if (e.target && e.target.id === "revReply" && e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        submitReviewReply();
+      }
     });
   }
 
@@ -2899,9 +3762,8 @@ function bootFail(e) {
 
 function init() {
   try {
+    applySettings();
     applyI18n();
-    buildUiSeg();
-    buildTeachSeg();
     bindChrome();
   } catch (e) {
     bootFail(e);
