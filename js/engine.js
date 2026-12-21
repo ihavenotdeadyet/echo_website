@@ -190,12 +190,124 @@ const EchoEngine = (() => {
     };
   }
 
+  /* ---- 真模型接口：服务器同源 /api/decode ----
+     服务器上 nginx 把 /api/ 反代到后端（POST /api/decode，入 {text}，
+     回中文 {字面,意图,情绪,替代}）。只在 http(s) 下、非离线演示时调用；
+     任何失败都返回 null，由 decode 回落到本地语料，页面不会白屏。 */
+  function apiAllowed() {
+    if (typeof location === "undefined" || !location) return false;
+    if (!/^https?:$/i.test(String(location.protocol || ""))) return false;
+    if (typeof settings !== "undefined" && settings && settings.offline) return false;
+    if (typeof navigator !== "undefined" && navigator && navigator.onLine === false) return false;
+    if (typeof fetch !== "function") return false;
+    return true;
+  }
+
+  function requestModel(text) {
+    if (!apiAllowed()) return Promise.resolve(null);
+    const base = (typeof window !== "undefined" && window && window.ECHO_API_BASE) || "";
+    const url = String(base).replace(/\/+$/, "") + "/api/decode";
+    const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+    const timer = setTimeout(function () {
+      if (ctrl) {
+        try { ctrl.abort(); } catch (e) {}
+      }
+    }, 15000);
+    const opts = {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: text }),
+    };
+    if (ctrl) opts.signal = ctrl.signal;
+    return fetch(url, opts)
+      .then(function (r) {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.json();
+      })
+      .then(function (d) {
+        clearTimeout(timer);
+        if (!d || typeof d !== "object") return null;
+        const literal = String(d["字面"] || d.literal || "").trim();
+        const intent = String(d["意图"] || d.intent || "").trim();
+        const emotion = String(d["情绪"] || d.emotion || "").trim();
+        const instead = String(d["替代"] || d.instead || d.replacement || "").trim();
+        if (!literal && !intent && !emotion) return null;
+        return { literal: literal, intent: intent, emotion: emotion, instead: instead, source: "api" };
+      })
+      .catch(function () {
+        clearTimeout(timer);
+        return null;
+      });
+  }
+
   /**
    * 解码入口。接真模型时只替换这个函数的实现。
    * who 是用户在单候选词固定追问里填的「对方是谁」（人物身份，如 室友、领导），
    * 本地候选筛选用不到（单候选没有分歧），先原样带进结果，接真模型时作为分析参考。
+   * 命中本地语料后并发请求后端 /api/decode：拿到 {字面,意图,情绪,替代} 就放进 ai，
+   * 结果卡优先显示它；后端不可用、超时、离线演示或 file:// 打开时静默回落本地语料。
    * @param {{text:string, scene?:string, relation?:string, speaker?:string, who?:string, refsText?:string}} input
    */
+  function localDecode(input, hit, text) {
+    /* 用户在追问里答过的维度：在同词的候选语料里逐项筛，筛到哪条算哪条，
+       每对上一项就提一点置信度 */
+    let item = hit.item;
+    let score = hit.score;
+    const sceneWanted = input && input.scene;
+    const relationWanted = input && input.relation;
+    const speakerWanted = input && input.speaker;
+    if (sceneWanted || relationWanted || speakerWanted) {
+      const key = normalize(keyOf(item));
+      let pool = DECODE_ALL.filter((d) => normalize(keyOf(d)) === key);
+      let matched = 0;
+      if (sceneWanted) {
+        const byScene = pool.filter((d) => d.scene && d.scene.zh === sceneWanted);
+        if (byScene.length) {
+          pool = byScene;
+          matched += 1;
+        }
+      }
+      if (relationWanted) {
+        const byRel = pool.filter((d) => d.relation && d.relation.zh === relationWanted);
+        if (byRel.length) {
+          pool = byRel;
+          matched += 1;
+        }
+      }
+      if (speakerWanted) {
+        const bySpeaker = pool.filter((d) => (d.targetSpeaker || "self") === speakerWanted);
+        if (bySpeaker.length) {
+          pool = bySpeaker;
+          matched += 1;
+        }
+      }
+      if (pool.length) {
+        item = pool.indexOf(hit.item) >= 0 && matched === 0 ? hit.item : pool[0];
+        if (matched) score = Math.min(0.97, score + 0.05 * matched);
+      }
+    }
+
+    const c = contentOf(item);
+    if (typeof c.confidence === "number" && c.confidence > 0) {
+      score = (score + c.confidence) / 2;
+    }
+
+    const scenes = scenesOf(item);
+    const needScene = scenes.length > 1 && !sceneWanted && splitLines(text).length === 1;
+
+    return {
+      ok: true,
+      item,
+      confidence: Math.round(score * 100) / 100,
+      how: hit.how,
+      who: String((input && input.who) || "").trim(),
+      needScene,
+      scenes,
+      lines: splitLines(text).length,
+      speakers: speakerCount(text),
+    };
+  }
+
   function decode(input) {
     const text = String((input && input.text) || "").trim();
     const refsText = String((input && input.refsText) || "").trim();
@@ -207,70 +319,25 @@ const EchoEngine = (() => {
        450ms 是上一版实测下来「在被读」和「不必等」之间的值 */
     /* 刻意不用 async/await：微信内置内核里一旦解析不了，
        整份脚本都不执行，页面看着在、点哪儿都没反应 */
-    return wait(420).then(function () {
-      /* 引用了别的会话：当前这句自己命中不了词典时，拿着引用内容一起找 */
-      const hit = match(text) || (refsText ? match(refsText + "\n" + text) : null);
-      if (!hit) {
+    /* 引用了别的会话：当前这句自己命中不了词典时，拿着引用内容一起找 */
+    const hit = match(text) || (refsText ? match(refsText + "\n" + text) : null);
+    if (!hit) {
+      /* 不在语料库里的句子不调用模型：只有句子里能认出语料词时才出卡 */
+      return wait(420).then(function () {
         return { ok: false, item: fallbackItem(text), confidence: 0, how: "no-match" };
+      });
+    }
+
+    const local = localDecode(input, hit, text);
+    return Promise.all([wait(420), requestModel(text)]).then(function (arr) {
+      const ai = arr[1];
+      if (ai) {
+        local.ai = ai;
+        local.source = "api";
+      } else {
+        local.source = "local";
       }
-
-      /* 用户在追问里答过的维度：在同词的候选语料里逐项筛，筛到哪条算哪条，
-         每对上一项就提一点置信度 */
-      let item = hit.item;
-      let score = hit.score;
-      const sceneWanted = input && input.scene;
-      const relationWanted = input && input.relation;
-      const speakerWanted = input && input.speaker;
-      if (sceneWanted || relationWanted || speakerWanted) {
-        const key = normalize(keyOf(item));
-        let pool = DECODE_ALL.filter((d) => normalize(keyOf(d)) === key);
-        let matched = 0;
-        if (sceneWanted) {
-          const byScene = pool.filter((d) => d.scene && d.scene.zh === sceneWanted);
-          if (byScene.length) {
-            pool = byScene;
-            matched += 1;
-          }
-        }
-        if (relationWanted) {
-          const byRel = pool.filter((d) => d.relation && d.relation.zh === relationWanted);
-          if (byRel.length) {
-            pool = byRel;
-            matched += 1;
-          }
-        }
-        if (speakerWanted) {
-          const bySpeaker = pool.filter((d) => (d.targetSpeaker || "self") === speakerWanted);
-          if (bySpeaker.length) {
-            pool = bySpeaker;
-            matched += 1;
-          }
-        }
-        if (pool.length) {
-          item = pool.indexOf(hit.item) >= 0 && matched === 0 ? hit.item : pool[0];
-          if (matched) score = Math.min(0.97, score + 0.05 * matched);
-        }
-      }
-
-      const c = contentOf(item);
-      if (typeof c.confidence === "number" && c.confidence > 0) {
-        score = (score + c.confidence) / 2;
-      }
-
-      const scenes = scenesOf(item);
-      const needScene = scenes.length > 1 && !sceneWanted && splitLines(text).length === 1;
-
-      return {
-        ok: true,
-        item,
-        confidence: Math.round(score * 100) / 100,
-        how: hit.how,
-        who: String((input && input.who) || "").trim(),
-        needScene,
-        scenes,
-        lines: splitLines(text).length,
-        speakers: speakerCount(text),
-      };
+      return local;
     });
   }
 

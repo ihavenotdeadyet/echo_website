@@ -1163,7 +1163,13 @@ function resultHTML(m) {
   const relation = item.relation ? uiPick(item.relation) : "";
   const who = t(item.targetSpeaker === "other" ? "who.them" : "who.you");
   const conf = typeof m.conf === "number" ? Math.round(m.conf * 100) : 0;
-  const reply = (c.replies || [])[0] || null;
+  /* 后端 /api/decode 有返回时，三层与「可以这样回」优先用后端的中文结果；
+     没接上、超时或离线演示时沿用本地语料 */
+  const ai = m.ai || null;
+  const layerLiteral = (ai && ai.literal) || c.literal || "—";
+  const layerIntent = (ai && ai.intent) || c.intent || "—";
+  const layerTone = (ai && ai.emotion) || c.emotion || "—";
+  const reply = (ai && ai.instead ? { zh: ai.instead, en: "" } : null) || (c.replies || [])[0] || null;
   const saved = isSaved(word);
 
   return `<div class="result-card" data-item="${esc(item.id)}">
@@ -1194,9 +1200,9 @@ function resultHTML(m) {
         : ""
     }
     <div class="res-layers">
-      <div class="layer"><span class="layer-no">1</span><span class="layer-k">${esc(t("res.literal"))}</span><span class="layer-v">${esc(c.literal || "—")}</span></div>
-      <div class="layer"><span class="layer-no">2</span><span class="layer-k">${esc(t("res.meant"))}</span><span class="layer-v">${esc(c.intent || "—")}</span></div>
-      <div class="layer"><span class="layer-no">3</span><span class="layer-k">${esc(t("res.tone"))}</span><span class="layer-v">${esc(c.emotion || "—")}</span></div>
+      <div class="layer"><span class="layer-no">1</span><span class="layer-k">${esc(t("res.literal"))}</span><span class="layer-v">${esc(layerLiteral)}</span></div>
+      <div class="layer"><span class="layer-no">2</span><span class="layer-k">${esc(t("res.meant"))}</span><span class="layer-v">${esc(layerIntent)}</span></div>
+      <div class="layer"><span class="layer-no">3</span><span class="layer-k">${esc(t("res.tone"))}</span><span class="layer-v">${esc(layerTone)}</span></div>
     </div>
     ${
       reply
@@ -1208,7 +1214,7 @@ function resultHTML(m) {
         : ""
     }
     <div class="evidence" hidden>
-      <code>${esc(t("res.evidence", { id: item.id, how: m.how || "—", rel: relation || "—" }))}</code>
+      <code>${esc(t("res.evidence", { id: item.id, how: m.how || "—", rel: relation || "—", src: t(ai ? "res.srcApi" : "res.srcLocal") }))}</code>
       <div style="margin-top:4px">${esc(firstSentence(c.relation) || t("res.noNote"))}</div>
     </div>
     <div class="res-foot">
@@ -1354,6 +1360,18 @@ function produceResult(chat, opts) {
   }).then(function (res) {
     const item = res.ok ? res.item : DECODE_ALL.find((d) => d.id === opts.itemId) || res.item;
     const conf = opts.skipped ? Math.min(res.confidence || 0.5, 0.5) : res.confidence;
+    /* 后端 /api/decode 的返回（字面/意图/情绪/替代）：有就随消息存下，
+       重开会话或切换语言时直接复用，不重复请求；没有就由结果卡回落本地语料 */
+    const ai =
+      res.ai && (res.ai.literal || res.ai.intent || res.ai.emotion)
+        ? {
+            literal: res.ai.literal || "",
+            intent: res.ai.intent || "",
+            emotion: res.ai.emotion || "",
+            instead: res.ai.instead || "",
+            source: res.ai.source || "api",
+          }
+        : null;
     pushMessage(
       chat,
       Object.assign(
@@ -1366,6 +1384,7 @@ function produceResult(chat, opts) {
           who: opts.who || "",
           skipped: !!opts.skipped,
         },
+        ai ? { ai: ai } : {},
         refs.length ? { refs: refs.slice() } : {}
       )
     );

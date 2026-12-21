@@ -136,7 +136,9 @@ const UI = {
     "res.save": "Save word",
     "res.saved": "Saved ✓",
     "res.practise": "Practise →",
-    "res.evidence": "corpus {id} · match {how} · relation {rel}",
+    "res.evidence": "corpus {id} · match {how} · relation {rel} · {src}",
+    "res.srcApi": "live model",
+    "res.srcLocal": "local corpus",
     "res.noNote": "No extra note on this one.",
 
     /* 提问气泡 */
@@ -523,7 +525,9 @@ const UI = {
     "res.save": "存词",
     "res.saved": "已存 ✓",
     "res.practise": "去练习 →",
-    "res.evidence": "语料 {id} · 匹配 {how} · 关系 {rel}",
+    "res.evidence": "语料 {id} · 匹配 {how} · 关系 {rel} · {src}",
+    "res.srcApi": "模型",
+    "res.srcLocal": "本地语料",
     "res.noNote": "这一条没有更多说明。",
 
     "ask.leadLines": "{l} 句，{s} 个人在说。「{w}」 是关键的那句。",
