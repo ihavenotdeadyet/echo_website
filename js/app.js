@@ -1232,7 +1232,11 @@ function resultHTML(m, i) {
         <div class="res-word">「${esc(word)}」${!ext && item.pinyin ? `<span class="res-pinyin">${esc(item.pinyin)}</span>` : ""}</div>
         <div class="res-fields">${esc(ext ? t("res.extLine") : t("res.core", { w: word, who: targetLabel }))}</div>
       </div>
-      ${confPct == null ? "" : `<div class="res-conf" title="${esc(t("res.conf"))}">${confPct}%</div>`}
+      ${
+        confPct == null
+          ? ""
+          : `<div class="res-conf${ext ? " is-model" : " is-corpus"}" title="${esc(t(ext ? "res.confModel" : "res.confCorpus"))}"><b>${confPct}%</b><i>${esc(t(ext ? "res.confModel" : "res.confCorpus"))}</i></div>`
+      }
     </div>
     <div class="res-chips">
       ${scene ? `<span class="pill">${esc(t("res.scene", { s: scene }))}</span>` : ""}

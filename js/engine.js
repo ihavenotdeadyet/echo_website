@@ -272,13 +272,17 @@ const EchoEngine = (() => {
     };
   }
 
-  /* 组装 /api/decode 请求体：原句 + 追问答案 + 引用上下文 + 讲解语言 */
+  /* 组装 /api/decode 请求体：原句 + 追问答案 + 引用上下文 + 讲解语言
+     targetSpeaker 与 /api/context 同义（self / other）：这句话是「我说的」还是「对方说的」；
+     用户答过 speaker 就用答案，没答过由 decode 用命中的语料条目兜底 */
   function decodeBody(input, text) {
     const src = input || {};
     const body = { text: text };
     if (src.scene) body.scene = String(src.scene);
     if (src.relation) body.relation = String(src.relation);
     if (src.who) body.who = String(src.who);
+    const ts = src.targetSpeaker || src.speaker;
+    if (ts === "self" || ts === "other") body.targetSpeaker = ts;
     let refs = [];
     if (src.refs && src.refs.length) {
       src.refs.forEach(function (r) {
@@ -306,7 +310,7 @@ const EchoEngine = (() => {
 
   /**
    * 解码入口。
-   * 命中本地语料：本地候选筛选 + 并发请求后端 /api/decode（带追问答案、引用、lang）；
+   * 命中本地语料：本地候选筛选 + 并发请求后端 /api/decode（带追问答案、targetSpeaker、引用、lang）；
    * 后端成功则三层与替代优先用后端结果，失败/超时/离线演示/file:// 静默回落本地语料。
    * 语料外句子：同样请求后端；后端返回可用结果时出一张 external 结果卡（原句当标题，
    * 场景/关系/对象/置信度/说明取后端可选字段）；后端不可用时返回 ok:false 出提示气泡。
@@ -411,7 +415,12 @@ const EchoEngine = (() => {
     }
 
     const local = localDecode(input, hit, text);
-    return Promise.all([wait(420), requestModel(input, text)]).then(function (arr) {
+    /* 用户没答过 speaker 时，用筛出来的那条语料的 targetSpeaker 兜底（缺省按 self） */
+    const reqInput = Object.assign({}, input || {});
+    if (!reqInput.targetSpeaker && !reqInput.speaker && local.item) {
+      reqInput.targetSpeaker = local.item.targetSpeaker === "other" ? "other" : "self";
+    }
+    return Promise.all([wait(420), requestModel(reqInput, text)]).then(function (arr) {
       const ai = arr[1];
       if (ai) {
         local.ai = ai;
