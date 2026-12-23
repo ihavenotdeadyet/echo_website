@@ -960,7 +960,7 @@ function messageHTML(m, i) {
     </div>`;
   }
   if (m.kind === "ask") return askHTML(m, i);
-  if (m.kind === "result") return resultHTML(m);
+  if (m.kind === "result") return resultHTML(m, i);
   /* 普通讲解气泡 */
   const bullets = (m.bullets || []).length
     ? `<ul>${m.bullets.map((b) => `<li>${esc(b)}</li>`).join("")}</ul>`
@@ -1154,37 +1154,91 @@ function askHTML(m, i) {
 }
 
 /* ---- 结果卡 ---- */
-function resultHTML(m) {
-  const item = DECODE_ALL.find((d) => d.id === m.itemId);
-  if (!item) return "";
-  const c = contentOf(item);
-  const word = EchoEngine.keyOf(item);
-  const scene = item.scene ? uiPick(item.scene) : "";
-  const relation = item.relation ? uiPick(item.relation) : "";
-  const who = t(item.targetSpeaker === "other" ? "who.them" : "who.you");
-  const conf = typeof m.conf === "number" ? Math.round(m.conf * 100) : 0;
-  /* 后端 /api/decode 有返回时，三层与「可以这样回」优先用后端的中文结果；
-     没接上、超时或离线演示时沿用本地语料 */
+/* 后端给的是中文场景 / 关系标签：在语料里找同名的本地化标签，找不到就原样显示 */
+function sceneLabelOf(zh) {
+  if (!zh) return "";
+  const hit = DECODE_ALL.find((d) => d.scene && d.scene.zh === zh);
+  return hit ? uiPick(hit.scene) : zh;
+}
+
+function relationLabelOf(zh) {
+  if (!zh) return "";
+  const hit = DECODE_ALL.find((d) => d.relation && d.relation.zh === zh);
+  return hit ? uiPick(hit.relation) : zh;
+}
+
+/* 语料外结果卡的「词条」快照：存词、去练习等入口仍按普通词条的字段形状读取 */
+function externalItemOf(m) {
+  const ai = (m && m.ai) || {};
+  const lang = ai.lang || "zh";
+  const block = {
+    literal: ai.literal || "",
+    intent: ai.intent || "",
+    emotion: ai.emotion || "",
+    relation: ai.note || "",
+    confidence: typeof m.conf === "number" ? m.conf : 0,
+    replies: ai.instead ? [{ zh: ai.instead }] : [],
+  };
+  const content = {};
+  content[lang] = block;
+  if (!content.zh) content.zh = block;
+  if (!content.en) content.en = block;
+  const text = String((m && m.text) || "").trim();
+  return {
+    id: "ext-" + ((m && m.at) || 0),
+    core: text,
+    zh: text,
+    pinyin: "",
+    scene: ai.scene ? { zh: ai.scene, en: ai.scene } : null,
+    relation: ai.relation ? { zh: ai.relation, en: ai.relation } : null,
+    targetSpeaker: "other",
+    content: content,
+  };
+}
+
+function resultHTML(m, i) {
+  const ext = !!m.external;
+  const item = ext ? null : DECODE_ALL.find((d) => d.id === m.itemId);
+  if (!ext && !item) return "";
   const ai = m.ai || null;
+  const c = ext ? {} : contentOf(item);
+  const word = ext ? String(m.text || "") : EchoEngine.keyOf(item);
+  const scene = ext ? sceneLabelOf(ai && ai.scene) : item.scene ? uiPick(item.scene) : "";
+  const relation = ext ? relationLabelOf(ai && ai.relation) : item.relation ? uiPick(item.relation) : "";
+  const whoVal = ext ? m.who || (ai && ai.who) || "" : m.who || "";
+  const confVal = ext
+    ? ai && typeof ai.confidence === "number"
+      ? ai.confidence
+      : null
+    : typeof m.conf === "number"
+      ? m.conf
+      : null;
+  const confPct = confVal == null ? null : Math.round(confVal * 100);
+  const targetLabel = ext ? "" : t(item.targetSpeaker === "other" ? "who.them" : "who.you");
+  /* 后端 /api/decode 有返回时，三层与「可以这样回」优先用后端结果；
+     没接上、超时或离线演示时沿用本地语料 */
   const layerLiteral = (ai && ai.literal) || c.literal || "—";
   const layerIntent = (ai && ai.intent) || c.intent || "—";
   const layerTone = (ai && ai.emotion) || c.emotion || "—";
   const reply = (ai && ai.instead ? { zh: ai.instead, en: "" } : null) || (c.replies || [])[0] || null;
   const saved = isSaved(word);
+  const note = ai && ai.note ? ai.note : ext ? "" : firstSentence(c.relation) || "";
+  const practiceItem = ext ? { scene: ai && ai.scene ? { zh: ai.scene } : null } : item;
+  const mi = typeof i === "number" ? i : "";
 
-  return `<div class="result-card" data-item="${esc(item.id)}">
+  return `<div class="result-card${ext ? " is-ext" : ""}" data-item="${esc(ext ? "" : item.id)}"${ext ? ' data-ext="1"' : ""} data-mi="${mi}">
     <div class="res-head">
       <div>
-        <div class="res-word">「${esc(word)}」<span class="res-pinyin">${esc(item.pinyin || "")}</span></div>
-        <div class="res-fields">${esc(t("res.core", { w: word, who }))}</div>
+        <div class="res-word">「${esc(word)}」${!ext && item.pinyin ? `<span class="res-pinyin">${esc(item.pinyin)}</span>` : ""}</div>
+        <div class="res-fields">${esc(ext ? t("res.extLine") : t("res.core", { w: word, who: targetLabel }))}</div>
       </div>
-      <div class="res-conf" title="${esc(t("res.conf"))}">${conf}%</div>
+      ${confPct == null ? "" : `<div class="res-conf" title="${esc(t("res.conf"))}">${confPct}%</div>`}
     </div>
     <div class="res-chips">
       ${scene ? `<span class="pill">${esc(t("res.scene", { s: scene }))}</span>` : ""}
       ${relation ? `<span class="pill">${esc(t("res.relation", { r: relation }))}</span>` : ""}
-      ${m.who ? `<span class="pill pill-who">${esc(t("res.who", { w: whoLabel(m.who) }))}</span>` : ""}
-      ${m.skipped ? `<span class="pill pill-ghost">${esc(t("res.twoReadings"))}</span>` : ""}
+      ${whoVal ? `<span class="pill pill-who">${esc(t("res.who", { w: whoLabel(whoVal) }))}</span>` : ""}
+      ${!ext && m.skipped ? `<span class="pill pill-ghost">${esc(t("res.twoReadings"))}</span>` : ""}
     </div>
     ${
       (m.refs || []).length
@@ -1214,14 +1268,14 @@ function resultHTML(m) {
         : ""
     }
     <div class="evidence" hidden>
-      <code>${esc(t("res.evidence", { id: item.id, how: m.how || "—", rel: relation || "—", src: t(ai ? "res.srcApi" : "res.srcLocal") }))}</code>
-      <div style="margin-top:4px">${esc(firstSentence(c.relation) || t("res.noNote"))}</div>
+      <code>${esc(ext ? t("res.evidenceExt", { src: t("res.srcApi") }) : t("res.evidence", { id: item.id, how: m.how || "—", rel: relation || "—", src: t(ai ? "res.srcApi" : "res.srcLocal") }))}</code>
+      <div style="margin-top:4px">${esc(note || t("res.noNote"))}</div>
     </div>
     <div class="res-foot">
       <button class="act" type="button" data-act="why">${esc(t("res.why"))}</button>
-      <button class="act" type="button" data-act="follow">${esc(t("res.follow"))}</button>
+      ${ext ? "" : `<button class="act" type="button" data-act="follow">${esc(t("res.follow"))}</button>`}
       <button class="act${saved ? " is-on" : ""}" type="button" data-act="save">${esc(saved ? t("res.saved") : t("res.save"))}</button>
-      <a class="btn btn-primary" href="${practiceHref(item)}">${esc(t("res.practise"))}</a>
+      <a class="btn btn-primary" href="${practiceHref(practiceItem)}">${esc(t("res.practise"))}</a>
     </div>
   </div>`;
 }
@@ -1260,15 +1314,8 @@ function handleUserText(chat, text, refs) {
   const refsText = refsNow.map((r) => r.text).join("\n");
   const hit = EchoEngine.match(clean) || (refsText ? EchoEngine.match(refsText + "\n" + clean) : null);
   if (!hit) {
-    pushMessage(chat, {
-      role: "ai",
-      kind: "note",
-      lead: t("note.unknown"),
-      bullets: [t("note.unknown1"), t("note.unknown2")],
-    });
-    renderChatHead(chat);
-    renderThread(chat);
-    return;
+    /* 语料外句子不拦截：直接交给后端解码，出结果卡或（后端不可用时）回落提示气泡 */
+    return produceResult(chat, {});
   }
 
   const item = hit.item;
@@ -1356,12 +1403,26 @@ function produceResult(chat, opts) {
     relation: opts.relation || "",
     speaker: opts.speaker || "",
     who: opts.who || "",
+    refs: refs.map((r) => r.text).filter(Boolean),
     refsText: refsText,
   }).then(function (res) {
+    /* 语料外句子且后端也不可用（离线演示 / file:// / 请求失败）：回到原来的提示气泡 */
+    if (!res.ok) {
+      pushMessage(chat, {
+        role: "ai",
+        kind: "note",
+        lead: t("note.unknown"),
+        bullets: [t("note.unknown1"), t("note.unknown2")],
+      });
+      chat.busy = false;
+      renderChatHead(chat);
+      renderThread(chat);
+      return;
+    }
+    const external = !!res.external && !!res.ai;
     const item = res.ok ? res.item : DECODE_ALL.find((d) => d.id === opts.itemId) || res.item;
-    const conf = opts.skipped ? Math.min(res.confidence || 0.5, 0.5) : res.confidence;
-    /* 后端 /api/decode 的返回（字面/意图/情绪/替代）：有就随消息存下，
-       重开会话或切换语言时直接复用，不重复请求；没有就由结果卡回落本地语料 */
+    /* 后端 /api/decode 的返回：有就随消息存下，重开会话或切换语言时直接复用；
+       语料外结果卡还带场景、关系、对象、置信度、说明这些可选字段 */
     const ai =
       res.ai && (res.ai.literal || res.ai.intent || res.ai.emotion)
         ? {
@@ -1369,21 +1430,36 @@ function produceResult(chat, opts) {
             intent: res.ai.intent || "",
             emotion: res.ai.emotion || "",
             instead: res.ai.instead || "",
+            scene: res.ai.scene || "",
+            relation: res.ai.relation || "",
+            who: res.ai.who || "",
+            confidence: typeof res.ai.confidence === "number" ? res.ai.confidence : null,
+            note: res.ai.note || "",
+            lang: res.ai.lang || "",
             source: res.ai.source || "api",
           }
         : null;
+    const conf = external
+      ? ai && typeof ai.confidence === "number"
+        ? ai.confidence
+        : null
+      : opts.skipped
+        ? Math.min(res.confidence || 0.5, 0.5)
+        : res.confidence;
+    const whoVal = opts.who || (external ? res.who || (ai && ai.who) || "" : "");
     pushMessage(
       chat,
       Object.assign(
         {
           role: "ai",
           kind: "result",
-          itemId: item.id,
+          itemId: external ? "" : item.id,
           conf,
           how: res.how,
-          who: opts.who || "",
+          who: whoVal,
           skipped: !!opts.skipped,
         },
+        external ? { external: true, text: seed } : {},
         ai ? { ai: ai } : {},
         refs.length ? { refs: refs.slice() } : {}
       )
@@ -1594,7 +1670,9 @@ function bindThread() {
 
       if (act === "save") {
         const card = btn.closest(".result-card");
-        const item = DECODE_ALL.find((d) => d.id === card.dataset.item);
+        const mi = card.dataset.mi;
+        const m = mi !== undefined && mi !== "" ? chat.messages[Number(mi)] : null;
+        const item = m && m.external ? externalItemOf(m) : DECODE_ALL.find((d) => d.id === card.dataset.item);
         if (!item) return;
         const word = EchoEngine.keyOf(item);
         if (isSaved(word)) {
@@ -2810,7 +2888,7 @@ function reviewCorpusItem(word, entry) {
   return items.find((d) => d.context && d.context.zh) || items[0];
 }
 
-/* 缺上下文的词：语境由 EchoEngine.generateContext 生成（本地兜底，接真模型只换那一处）。
+/* 缺上下文的词：语境由 EchoEngine.generateContext 生成（先请求 /api/context，失败回落本地模板）。
    按词缓存在内存里：本轮、再来一轮或重新进复习都不重复生成；刷新页面后重算。 */
 const revGen = {};
 const revGenLoading = {};
@@ -3016,6 +3094,7 @@ function submitReviewReply() {
   EchoEngine.gradeReply({
     word: word,
     userText: val,
+    context: d.heard || d.ctx || d.lead || "",
     references: d.references,
     needWord: d.needWord,
   }).then(function (res) {

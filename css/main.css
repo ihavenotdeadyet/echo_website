@@ -3780,3 +3780,15 @@ body.ex-trans-off .rev-rec-v em { display: none; }
 .rev-sample-lead .rev-lead-k {
   margin-top: 1px;
 }
+
+/* 二十一、语料外结果卡（r17）：原句当标题，长句自动换行、字号收一点 */
+.result-card.is-ext .res-word {
+  font-size: 22px;
+  line-height: 1.35;
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.result-card.is-ext .res-head > div {
+  min-width: 0;
+}

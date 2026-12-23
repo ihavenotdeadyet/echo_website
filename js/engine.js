@@ -190,10 +190,10 @@ const EchoEngine = (() => {
     };
   }
 
-  /* ---- 真模型接口：服务器同源 /api/decode ----
-     服务器上 nginx 把 /api/ 反代到后端（POST /api/decode，入 {text}，
-     回中文 {字面,意图,情绪,替代}）。只在 http(s) 下、非离线演示时调用；
-     任何失败都返回 null，由 decode 回落到本地语料，页面不会白屏。 */
+  /* ---- 真模型接口：服务器同源 /api/* ----
+     服务器上 nginx 把 /api/ 反代到后端（Express，127.0.0.1:3000）。
+     只在 http(s) 下、非离线演示、在线时调用；任何失败都返回 null，
+     由调用方回落到本地语料 / 本地打分 / 本地语境，页面不会白屏。 */
   function apiAllowed() {
     if (typeof location === "undefined" || !location) return false;
     if (!/^https?:$/i.test(String(location.protocol || ""))) return false;
@@ -203,10 +203,18 @@ const EchoEngine = (() => {
     return true;
   }
 
-  function requestModel(text) {
+  function apiBase() {
+    return String((typeof window !== "undefined" && window && window.ECHO_API_BASE) || "").replace(/\/+$/, "");
+  }
+
+  function apiLang() {
+    return typeof teachLang !== "undefined" && teachLang ? teachLang : "zh";
+  }
+
+  /* 统一 POST：15 秒超时，非 200、解析失败、网络错误都 resolve(null) */
+  function postJSON(path, body) {
     if (!apiAllowed()) return Promise.resolve(null);
-    const base = (typeof window !== "undefined" && window && window.ECHO_API_BASE) || "";
-    const url = String(base).replace(/\/+$/, "") + "/api/decode";
+    const url = apiBase() + path;
     const ctrl = typeof AbortController === "function" ? new AbortController() : null;
     const timer = setTimeout(function () {
       if (ctrl) {
@@ -216,7 +224,7 @@ const EchoEngine = (() => {
     const opts = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text: text }),
+      body: JSON.stringify(body || {}),
     };
     if (ctrl) opts.signal = ctrl.signal;
     return fetch(url, opts)
@@ -226,13 +234,7 @@ const EchoEngine = (() => {
       })
       .then(function (d) {
         clearTimeout(timer);
-        if (!d || typeof d !== "object") return null;
-        const literal = String(d["字面"] || d.literal || "").trim();
-        const intent = String(d["意图"] || d.intent || "").trim();
-        const emotion = String(d["情绪"] || d.emotion || "").trim();
-        const instead = String(d["替代"] || d.instead || d.replacement || "").trim();
-        if (!literal && !intent && !emotion) return null;
-        return { literal: literal, intent: intent, emotion: emotion, instead: instead, source: "api" };
+        return d && typeof d === "object" ? d : null;
       })
       .catch(function () {
         clearTimeout(timer);
@@ -240,13 +242,75 @@ const EchoEngine = (() => {
       });
   }
 
+  /* 解析 /api/decode 的返回：前四项必填，其余为后端补的可选字段。
+     可选字段缺了就是空，上层隐藏对应位置；置信度只接受 0–1 的数字 */
+  function parseDecode(d, lang) {
+    if (!d || typeof d !== "object") return null;
+    const literal = String(d["字面"] || d.literal || "").trim();
+    const intent = String(d["意图"] || d.intent || "").trim();
+    const emotion = String(d["情绪"] || d.emotion || "").trim();
+    const instead = String(d["替代"] || d.instead || d.replacement || "").trim();
+    if (!literal && !intent && !emotion) return null;
+    let confidence = null;
+    const rawConf = d["置信度"] !== undefined ? d["置信度"] : d.confidence;
+    if (typeof rawConf === "number" && isFinite(rawConf)) {
+      confidence = rawConf > 1 && rawConf <= 100 ? rawConf / 100 : rawConf;
+      confidence = Math.max(0, Math.min(1, confidence));
+    }
+    return {
+      literal: literal,
+      intent: intent,
+      emotion: emotion,
+      instead: instead,
+      scene: String(d["场景"] || d.scene || "").trim(),
+      relation: String(d["关系"] || d.relation || "").trim(),
+      who: String(d["对象"] || d.who || "").trim(),
+      confidence: confidence,
+      note: String(d["说明"] || d.note || "").trim(),
+      lang: lang || "",
+      source: "api",
+    };
+  }
+
+  /* 组装 /api/decode 请求体：原句 + 追问答案 + 引用上下文 + 讲解语言 */
+  function decodeBody(input, text) {
+    const src = input || {};
+    const body = { text: text };
+    if (src.scene) body.scene = String(src.scene);
+    if (src.relation) body.relation = String(src.relation);
+    if (src.who) body.who = String(src.who);
+    let refs = [];
+    if (src.refs && src.refs.length) {
+      src.refs.forEach(function (r) {
+        const s = typeof r === "string" ? r : r && r.text ? r.text : "";
+        if (String(s).trim()) refs.push(String(s).trim());
+      });
+    } else if (src.refsText) {
+      refs = String(src.refsText)
+        .split(/\n+/)
+        .map(function (s) { return s.trim(); })
+        .filter(Boolean);
+    }
+    if (refs.length) body.refs = refs;
+    body.lang = apiLang();
+    return body;
+  }
+
+  function requestModel(input, text) {
+    if (!apiAllowed()) return Promise.resolve(null);
+    const body = decodeBody(input, text);
+    return postJSON("/api/decode", body).then(function (d) {
+      return parseDecode(d, body.lang);
+    });
+  }
+
   /**
-   * 解码入口。接真模型时只替换这个函数的实现。
-   * who 是用户在单候选词固定追问里填的「对方是谁」（人物身份，如 室友、领导），
-   * 本地候选筛选用不到（单候选没有分歧），先原样带进结果，接真模型时作为分析参考。
-   * 命中本地语料后并发请求后端 /api/decode：拿到 {字面,意图,情绪,替代} 就放进 ai，
-   * 结果卡优先显示它；后端不可用、超时、离线演示或 file:// 打开时静默回落本地语料。
-   * @param {{text:string, scene?:string, relation?:string, speaker?:string, who?:string, refsText?:string}} input
+   * 解码入口。
+   * 命中本地语料：本地候选筛选 + 并发请求后端 /api/decode（带追问答案、引用、lang）；
+   * 后端成功则三层与替代优先用后端结果，失败/超时/离线演示/file:// 静默回落本地语料。
+   * 语料外句子：同样请求后端；后端返回可用结果时出一张 external 结果卡（原句当标题，
+   * 场景/关系/对象/置信度/说明取后端可选字段）；后端不可用时返回 ok:false 出提示气泡。
+   * @param {{text:string, scene?:string, relation?:string, speaker?:string, who?:string, refs?:Array, refsText?:string}} input
    */
   function localDecode(input, hit, text) {
     /* 用户在追问里答过的维度：在同词的候选语料里逐项筛，筛到哪条算哪条，
@@ -322,14 +386,32 @@ const EchoEngine = (() => {
     /* 引用了别的会话：当前这句自己命中不了词典时，拿着引用内容一起找 */
     const hit = match(text) || (refsText ? match(refsText + "\n" + text) : null);
     if (!hit) {
-      /* 不在语料库里的句子不调用模型：只有句子里能认出语料词时才出卡 */
-      return wait(420).then(function () {
-        return { ok: false, item: fallbackItem(text), confidence: 0, how: "no-match" };
+      /* 语料外句子：不拦截，照样请求后端；后端可用就出结果卡，不可用才回落提示气泡 */
+      const miss = { ok: false, item: fallbackItem(text), confidence: 0, how: "no-match" };
+      return Promise.all([wait(420), requestModel(input, text)]).then(function (arr) {
+        const ai = arr[1];
+        if (!ai) return miss;
+        const ext = fallbackItem(text);
+        ext.id = "external";
+        return {
+          ok: true,
+          external: true,
+          item: ext,
+          confidence: typeof ai.confidence === "number" ? ai.confidence : 0,
+          how: "model",
+          who: String((input && input.who) || ai.who || "").trim(),
+          needScene: false,
+          scenes: [],
+          lines: splitLines(text).length,
+          speakers: speakerCount(text),
+          ai: ai,
+          source: "api",
+        };
       });
     }
 
     const local = localDecode(input, hit, text);
-    return Promise.all([wait(420), requestModel(text)]).then(function (arr) {
+    return Promise.all([wait(420), requestModel(input, text)]).then(function (arr) {
       const ai = arr[1];
       if (ai) {
         local.ai = ai;
@@ -407,13 +489,13 @@ const EchoEngine = (() => {
     return { list, total: pool.length, start };
   }
 
-  /* ---- 复习卡：缺上下文的词生成前置语境（本地兜底；接真模型时只换这个函数） ----
+  /* ---- 复习卡：缺上下文的词生成前置语境 ----
      入参：item（语料条目）
      出参 Promise<{ ok, lead, line, generated }>
        lead  1–2 句前情（场景、关系、刚发生什么），不解释潜台词
        line  目标词所在的那句台词（去掉括号里的舞台说明）
-     接真模型时让模型按 item 的 zh / scene / relation / targetSpeaker 输出 JSON
-     { lead, line } 并按同样的形状 resolve 即可；上层只读 lead 与 line。 */
+     先请求后端 /api/context（{ word, zh, scene, relation, targetSpeaker, lang }）；
+     后端不可用、超时、返回缺字段、离线演示或 file:// 时回落本地模板生成。 */
   function splitStage(zh) {
     const s = String(zh || "").trim();
     const m = s.match(/^[（(]([^）)]+)[）)]\s*([\s\S]+)$/);
@@ -421,7 +503,7 @@ const EchoEngine = (() => {
     return { stage: "", line: s };
   }
 
-  function generateContext(item) {
+  function localGenerateContext(item) {
     if (!item) return Promise.resolve({ ok: false, lead: "", line: "" });
     const parsed = splitStage(item.zh);
     const sceneZh = (item.scene && item.scene.zh) || "";
@@ -444,14 +526,36 @@ const EchoEngine = (() => {
     return Promise.resolve({ ok: true, lead: lead, line: parsed.line, generated: "local" });
   }
 
-  /* ---- 复习卡：回复打分（本地模拟，接真模型时只换这个函数） ----
-     入参：{ word, userText, references:[{zh,en?}], needWord }
-     出参 Promise<{ ok, score:1–5, usedWord, how, comment:{en,zh}, recommended }>
-     comment 用「按语言分键」对象，上层用 pick() 取教学语言；
-     references 是这一题拿来比照的参考回复（推荐回复 / 原句），第一条当推荐回复展示。
-     接真模型时把内部换成 fetch，返回同样的形状即可。 */
-  function gradeReply(input) {
-    const src = input || {};
+  function generateContext(item) {
+    if (!item) return Promise.resolve({ ok: false, lead: "", line: "" });
+    const parsed = splitStage(item.zh);
+    const body = {
+      word: String(keyOf(item) || "").trim(),
+      zh: String(item.zh || "").trim(),
+      scene: (item.scene && item.scene.zh) || "",
+      relation: (item.relation && item.relation.zh) || "",
+      targetSpeaker: item.targetSpeaker === "self" ? "self" : "other",
+      lang: "zh",
+    };
+    return postJSON("/api/context", body).then(function (d) {
+      if (!d || typeof d !== "object") return localGenerateContext(item);
+      const lead = String(d.lead || "").trim();
+      let line = String(d.line || "").trim();
+      if (!lead) return localGenerateContext(item);
+      if (!line) line = parsed.line;
+      return { ok: true, lead: lead, line: line, generated: "api" };
+    });
+  }
+
+  /* ---- 复习卡：回复打分 ----
+     入参：{ word, userText, context, references:[{zh,en?,ja?}], needWord }
+     出参 Promise<{ ok, score:1–5, usedWord, how, comment, recommended, source }>
+     comment 可能是字符串（后端按 lang 返回）或按语言分键的对象，上层用 pick() 取；
+     references 是这一题拿来比照的参考回复，第一条当推荐回复展示。
+     先请求后端 /api/score；后端不可用、超时、返回缺字段、离线演示或 file:// 时
+     回落本地模拟打分（localGradeReply）。 */
+  function localGradeReply(src) {
+    src = src || {};
     const word = String(src.word || "").trim();
     const wordNorm = normalize(word);
     const raw = String(src.userText || "").trim();
@@ -565,6 +669,68 @@ const EchoEngine = (() => {
         how: noZh ? "no-zh" : inter > 0 ? "overlap" : needWord && usedWord ? "word" : "free",
         comment: comment,
         recommended: rec,
+        source: "local",
+      };
+    });
+  }
+
+  function gradeReply(input) {
+    const src = input || {};
+    const word = String(src.word || "").trim();
+    const userText = String(src.userText || "").trim();
+    if (!word || !userText) return localGradeReply(src);
+    const refs = (src.references || [])
+      .filter(function (r) { return r && r.zh; })
+      .slice(0, 3)
+      .map(function (r) {
+        const o = { zh: String(r.zh) };
+        if (r.en) o.en = String(r.en);
+        if (r.ja) o.ja = String(r.ja);
+        return o;
+      });
+    const body = {
+      word: word,
+      userText: userText,
+      context: String(src.context || "").trim(),
+      references: refs,
+      needWord: src.needWord !== false,
+      lang: apiLang(),
+    };
+    return postJSON("/api/score", body).then(function (d) {
+      if (!d || typeof d !== "object") return localGradeReply(src);
+      const rawScore = Number(d.score);
+      if (!isFinite(rawScore)) return localGradeReply(src);
+      const score = Math.round(rawScore);
+      if (score < 1 || score > 5) return localGradeReply(src);
+      let comment = d.comment;
+      if (comment && typeof comment === "object") {
+        comment = comment[body.lang] || comment.en || comment.zh || comment.ja || "";
+      }
+      comment = String(comment || "").trim();
+      if (!comment) return localGradeReply(src);
+      let rec = d.recommended;
+      if (typeof rec === "string") rec = { zh: rec };
+      if (!rec || typeof rec !== "object" || !rec.zh) {
+        const first = refs[0];
+        rec = first ? { zh: first.zh, en: first.en || "" } : null;
+      }
+      if (!rec || !rec.zh) return localGradeReply(src);
+      const recommended = { zh: String(rec.zh) };
+      ["en", "ja"].forEach(function (k) {
+        if (rec[k]) recommended[k] = String(rec[k]);
+      });
+      const usedWord =
+        typeof d.usedWord === "boolean"
+          ? d.usedWord
+          : normalize(userText).indexOf(normalize(word)) >= 0;
+      return {
+        ok: true,
+        score: score,
+        usedWord: usedWord,
+        how: "model",
+        comment: comment,
+        recommended: recommended,
+        source: "api",
       };
     });
   }
